@@ -8,10 +8,11 @@ from ..Power import Power
 if TYPE_CHECKING:
     from ..Game import Game
     from ..Player import Player
+    from backend.core.cards.CardAttributes import Extention
 
 class Sirene(PlayerRole):
-    def __init__(self, img_path: str) -> None:
-        super().__init__(img_path)
+    def __init__(self, img_path: str, extention: "Extention") -> None:
+        super().__init__(img_path, extention)
         self.powers = [Power.INFINITE_FLIRT, Power.CAN_FLIRT_WITH_WEDDING]
 
     def can_use_instant_power(self, game: "Game", owner: "Player") -> "tuple[bool, str]":

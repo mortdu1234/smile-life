@@ -4,6 +4,7 @@ from backend.core.cards.acquisitions.Acquisition import Acquisition
 from backend.userIo.interface import IOType
 from ..PlayerCardGroup import PlayedCardGroup as groupe
 
+from backend.core.cards.CardAttributes import CanBeUseOnAcquisition, Extention
 from .PlayerRole import PlayerRole
 from ..Power import Power
 if TYPE_CHECKING:
@@ -12,10 +13,10 @@ if TYPE_CHECKING:
     from ..cards.Card import Card
 
 class Demon(PlayerRole):
-    def __init__(self, img_path: str) -> None:
-        super().__init__(img_path)
+    def __init__(self, img_path: str, extention: "Extention") -> None:
+        super().__init__(img_path, extention)
         self.powers = [Power.NO_MALEFICES_EFFECT]
-        self._acquisition = Acquisition(-1, "", 0, 0)
+        self._acquisition = Acquisition(-1, "", 0, 0, Extention.BASE)
 
     def can_use_instant_power(self, game: "Game", owner: "Player") -> "tuple[bool, str]":
         """vérifie si le joueur peut jouer son pouvoir de role"""
@@ -58,7 +59,7 @@ class Demon(PlayerRole):
                     card_value[card.smiles].append(card)
 
             # récupération des salaires
-            salaries = owner.get_available_salary()
+            salaries = owner.get_available_salaries()
 
             card_value[0] = []
             for value in card_value:
@@ -80,32 +81,26 @@ class Demon(PlayerRole):
 
             cost = selected_card.smiles
             while True:
-                selected_salaries: list[Card] = interface.ask_salaries(selected_card, salaries, cost)
+                selected_salaries: "list[CanBeUseOnAcquisition]" = interface.ask_salaries(selected_card, salaries, cost) # pyright: ignore[reportArgumentType]
                 selected_sum = sum(card.get_value() for card in selected_salaries)
                 if selected_sum == cost:
                     break
                 print(f"[ERROR] Demon : le joueur doit payer exactement {cost}, mais a sélectionné un total de {selected_sum}")
 
             for card in selected_salaries:
-                from backend.core.PlayerCardGroup import PlayedCardGroup
-                from backend.core.cards.acquisitions.objets_magiques.Amulette import Amulette
-                from backend.core.cards.specials.Heritage import Heritage
-                success = False
-                card.set_protected()
-                if isinstance(card, Amulette):
-                    success = owner.move_placed_cards(card, PlayedCardGroup.ACQUISITIONS, PlayedCardGroup.OTHER)
-                elif isinstance(card, Heritage):
-                    success = owner.move_placed_cards(card, PlayedCardGroup.SPECIAL, PlayedCardGroup.OTHER)
-                else:    
-                    success = owner.move_placed_cards(card, PlayedCardGroup.SALARIES, PlayedCardGroup.SALARIES_USED) 
-                if not success:
-                    print("[ERROR] déplace de carte échouée")
-                    return 
+               assert isinstance(card, Card)
+               card.set_protected()
+               success = card.on_use_card(game, owner)
+                               
+               if not success:
+                   print("[ERROR] déplace de carte échouée")
+                   return 
 
             # poser la carte acheter
             player.remove_card(selected_card, game)
             owner.add_card_to_hand(selected_card)
             selected_card.play_card(game, owner)
+            return 
 
 
 

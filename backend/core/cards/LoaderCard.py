@@ -199,16 +199,16 @@ _REGISTRY: dict[str, callable] = { # type: ignore
     #########################################################################################
     # ── Fantastique ──────────────────────────────────────────────────────────────
     #########################################################################################
-    "roles__ange": lambda : Ange("img/roles/ange.png"),
-    "roles__vampire": lambda : Vampire("img/roles/vampire.png"),
-    "roles__sorciere": lambda : Sorciere("img/roles/sorciere.png"),
-    "roles__sirene": lambda : Sirene("img/roles/sirene.png"),
-    "roles__mutant": lambda : Mutant("img/roles/mutant.png"),
-    "roles__magicien": lambda : Magicien("img/roles/magicien.png"),
-    "roles__loupgarou": lambda : LoupGarou("img/roles/loup_garou.png"),
-    "roles__fee": lambda : Fee("img/roles/fee.png"),
-    "roles__demon": lambda : Demon("img/roles/demon.png"),
-    "roles__chasseur": lambda : Chasseur("img/roles/chasseur.png"),
+    "roles__ange": lambda : Ange("img/roles/ange.png", Extention.FANTASTIQUE),
+    "roles__vampire": lambda : Vampire("img/roles/vampire.png", Extention.FANTASTIQUE),
+    "roles__sorciere": lambda : Sorciere("img/roles/sorciere.png", Extention.FANTASTIQUE),
+    "roles__sirene": lambda : Sirene("img/roles/sirene.png", Extention.FANTASTIQUE),
+    "roles__mutant": lambda : Mutant("img/roles/mutant.png", Extention.FANTASTIQUE),
+    "roles__magicien": lambda : Magicien("img/roles/magicien.png", Extention.FANTASTIQUE),
+    "roles__loupgarou": lambda : LoupGarou("img/roles/loup_garou.png", Extention.FANTASTIQUE),
+    "roles__fee": lambda : Fee("img/roles/fee.png", Extention.FANTASTIQUE),
+    "roles__demon": lambda : Demon("img/roles/demon.png", Extention.FANTASTIQUE),
+    "roles__chasseur": lambda : Chasseur("img/roles/chasseur.png", Extention.FANTASTIQUE),
 
     "malefice__alcatras": lambda : Alcatras(_uid(), "img/hardship_cards/malefis/alcatras.png", Extention.FANTASTIQUE),
     "malefice__sacrapas": lambda: Sacrapas(_uid(), "img/hardship_cards/malefis/sacrapas.png", Extention.FANTASTIQUE),

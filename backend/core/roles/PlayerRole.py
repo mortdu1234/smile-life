@@ -3,13 +3,16 @@ if TYPE_CHECKING:
     from ..Game import Game
     from ..Player import Player
     from ..Power import Power
+    from backend.core.cards.CardAttributes import Extention
 
 class PlayerRole:
     powers: "list[Power]" = []
     is_used: bool = False
     img_path: str
-    def __init__(self, img_path: str) -> None:
+    extention: "Extention"
+    def __init__(self, img_path: str, extention: "Extention") -> None:
         self.img_path = img_path
+        self.extention = extention
 
     def do_receive_action(self, game: "Game", owner: "Player"):
         """effectue les actions lors de la reception du role"""

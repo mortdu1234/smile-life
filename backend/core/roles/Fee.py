@@ -5,10 +5,11 @@ from ..Power import Power
 if TYPE_CHECKING:
     from ..Game import Game
     from ..Player import Player
+    from backend.core.cards.CardAttributes import Extention
 
 class Fee(PlayerRole):
-    def __init__(self, img_path: str) -> None:
-        super().__init__(img_path)
+    def __init__(self, img_path: str, extention: "Extention") -> None:
+        super().__init__(img_path, extention)
         self.powers = [Power.VALUE_SPECIAL_CARDS_2]
 
     def can_use_instant_power(self, game: "Game", owner: "Player") -> "tuple[bool, str]":

@@ -127,15 +127,18 @@
 {% endblock %}
 
 {% block scripts %}
+  <script src="{{ url_for('static', filename='js/protected-cards.js') }}"></script>
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
   <script type="module" src="{{ url_for('static', filename='js/IO/io-core.js') }}"></script>
   <script>
     // Variables Jinja exposées sur window — doit rester inline
     window.GAME_ID = GAME_ID;
-    window.IS_MY_TURN = false; 
+    window.IS_MY_TURN = false;
     window.PSEUDO = "{{ pseudo }}";
     window.IS_OBSERVER = true;
   </script>
-  {# board.js et board-stream.js volontairement exclus : l'observateur ne peut pas agir #}
+  {# board.js volontairement exclu : l'observateur ne peut pas agir (jouer une carte, piocher, passer/terminer le tour…).
+     board-stream.js reste inclus pour que le plateau observé se mette à jour en temps réel comme sur board.html. #}
   <script src="{{ url_for('static', filename='js/components/theme-switcher.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/board-stream.js') }}"></script>
 {% endblock %}
