@@ -154,6 +154,11 @@ window.updateBoard = function(state) {
   })));
   if (!state) return;
 
+  // Capture des rectangles sources avant reconstruction (animations de cartes)
+  if (window.CardPlayAnimation && typeof window.CardPlayAnimation.beforeUpdate === 'function') {
+    window.CardPlayAnimation.beforeUpdate(state);
+  }
+
   // Indicateur de tour (nav)
   const isMyTurn = state.current_player?.name === window.PSEUDO;
   window.IS_MY_TURN = isMyTurn;
@@ -366,5 +371,10 @@ window.updateBoard = function(state) {
         }
       });
     });
+  }
+
+  // Détection des nouvelles actions et animations (après reconstruction)
+  if (window.CardPlayAnimation && typeof window.CardPlayAnimation.afterUpdate === 'function') {
+    window.CardPlayAnimation.afterUpdate(state);
   }
 };

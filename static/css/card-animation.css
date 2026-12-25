@@ -1,0 +1,106 @@
+/* ═══════════════════════════════════════════════════════════
+   card-animation.css — Animations de cartes jouées
+   Variables héritées de board.css (thèmes clair / sombre).
+   Chargé après board.css dans templates/board.html.
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── Couche d'animation : hors flux de la grille .board ── */
+#card-animation-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    /* .board (z-index: 1) crée déjà un contexte d'empilement : la couche
+       reste sous la nav (200) et les overlays (>= 500). 100 la place
+       au-dessus du contenu du plateau (col-headers : 10). */
+    z-index: 100;
+}
+
+/* ── Clone de carte en vol ── */
+.card-fly-clone {
+    margin: 0;
+    pointer-events: none;
+    border-radius: 6px;
+    will-change: transform;
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.32),
+                0 0 18px rgba(184, 154, 106, 0.3);
+}
+
+/* ── Pulse de la carte réellement posée ── */
+@keyframes cardJustPlayed {
+    0% {
+        transform: scale(1);
+        filter: drop-shadow(0 0 0 rgba(184, 154, 106, 0));
+    }
+    35% {
+        transform: scale(1.08);
+        filter: drop-shadow(0 0 10px rgba(184, 154, 106, 0.8));
+    }
+    100% {
+        transform: scale(1);
+        filter: drop-shadow(0 0 0 rgba(184, 154, 106, 0));
+    }
+}
+
+game-card.card-just-played,
+.game-card.card-just-played {
+    animation: cardJustPlayed 600ms ease-out;
+    border-color: var(--gold);
+}
+
+game-card.card-just-played .gc-root {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px rgba(184, 154, 106, 0.3);
+}
+
+/* ── Surbrillance de la ligne joueur ── */
+@keyframes playerRowPulse {
+    0% {
+        background-color: rgba(184, 154, 106, 0);
+        box-shadow: inset 0 0 0 2px rgba(184, 154, 106, 0);
+    }
+    30% {
+        background-color: rgba(184, 154, 106, 0.14);
+        box-shadow: inset 0 0 0 2px var(--gold),
+                    inset 0 0 28px rgba(184, 154, 106, 0.2);
+    }
+    100% {
+        background-color: rgba(184, 154, 106, 0);
+        box-shadow: inset 0 0 0 2px rgba(184, 154, 106, 0);
+    }
+}
+
+.player-row.is-playing {
+    animation: playerRowPulse 700ms ease-out;
+}
+
+/* ── Mouvement réduit : état visuel statique, sans déplacement ── */
+@media (prefers-reduced-motion: reduce) {
+    .card-fly-clone {
+        animation: none !important;
+        filter: none;
+    }
+
+    game-card.card-just-played,
+    .game-card.card-just-played {
+        animation: none;
+        transform: none;
+        filter: none;
+        border-color: var(--gold);
+        outline: 2px solid var(--gold);
+        outline-offset: 2px;
+    }
+
+    game-card.card-just-played .gc-root {
+        border-color: var(--gold);
+        box-shadow: none;
+    }
+
+    .player-row.is-playing {
+        animation: none;
+        background-color: rgba(184, 154, 106, 0.12);
+        box-shadow: none;
+        outline: 2px solid var(--gold);
+        outline-offset: -2px;
+    }
+}
