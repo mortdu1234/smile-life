@@ -160,7 +160,7 @@ window.updateBoard = function(state) {
   }
 
   // Indicateur de tour (nav)
-  const isMyTurn = state.current_player?.name === window.PSEUDO;
+  const isMyTurn = !window.IS_OBSERVER && state.current_player?.name === window.PSEUDO;
   window.IS_MY_TURN = isMyTurn;
   const navTurn = document.getElementById("nav-turn");
   if (navTurn) {

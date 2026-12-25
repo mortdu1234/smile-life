@@ -37,6 +37,15 @@ def _require_pseudo():
         abort(401, "Non connecté.")
     return pseudo
 
+def _observer_readonly(game) -> bool:
+    """Session observatrice de cette partie précise : lecture seule."""
+    return session.get("observing_game_id") == game.id
+
+
+def _observer_readonly_response():
+    return jsonify({"ok": False, "error": "Mode observateur : lecture seule."}), 403
+
+
 def _card_id_from_body() -> tuple[int | None, str]:
     """Permet de récupérer l'Id de la carte depuis le body de la requete"""
     data = request.get_json(silent=True) or {}
@@ -166,6 +175,10 @@ def play(game_id):
     if not game:
         return redirect(url_for("hub.index"))
 
+    # Retour sur la vue de jeu normale : ce n'est plus une session observatrice
+    if session.get("observing_game_id") == game.id:
+        session.pop("observing_game_id", None)
+
     pseudo = session.get("pseudo", "Invité")
     player_names = [p.name for p in game.players]
     if pseudo not in player_names:
@@ -192,11 +205,17 @@ def play(game_id):
 def board_as(game_id, player_name):
     game = get_game(game_id)
     if not game:
-        return redirect(url_for("hub.index"))
+        return redirect(url_for(
+            "hub.index",
+            error="Partie introuvable ou expirée.",
+        ))
 
     player_names = [p.name for p in game.players]
     if player_name not in player_names:
         abort(404, "Joueur introuvable.")
+
+    # Accès direct à la vue observateur : marque la session comme observatrice
+    session["observing_game_id"] = game.id
 
     current_player = game.get_current_player()
     my_player = next(p for p in game.players if p.name == player_name)
@@ -207,7 +226,7 @@ def board_as(game_id, player_name):
         pseudo=player_name,
         my_player=my_player,
         current_player=current_player,
-        is_my_turn=(current_player.name == player_name),
+        is_my_turn=False,
         deck_size=len(game.deck),
         last_discard=game.get_last_discard(),
     )
@@ -227,6 +246,8 @@ def state(game_id):
 def draw(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.draw_card_from_deck(player_id)
         return _action_response(success, reason, game_id)
@@ -236,6 +257,8 @@ def draw(game_id):
 def draw_discard(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.draw_card_from_discard(player_id)
         return _action_response(success, reason, game_id)
@@ -246,6 +269,8 @@ def draw_discard(game_id):
 def draw_river(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         card_id, reason = _card_id_from_body()
         if not card_id:
             return _action_response(False, reason, game_id)
@@ -265,6 +290,8 @@ def draw_river(game_id):
 def place(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         card_id, reason = _card_id_from_body()
         if not card_id:
@@ -279,6 +306,8 @@ def discard(game_id):
     """discard une carte depuis la main"""
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         card_id, reason = _card_id_from_body()
         if not card_id:
@@ -298,6 +327,8 @@ def discard_job_route(game_id):
     if not game:
         print("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
@@ -313,6 +344,8 @@ def discard_wedding_route(game_id):
     if not game:
         print("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
@@ -328,6 +361,8 @@ def discard_adultery_route(game_id):
     if not game:
         print("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
@@ -343,6 +378,8 @@ def discard_adultery_route(game_id):
 def skip(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.skip_turn(player_id)
         return _action_response(success, reason, game_id)
@@ -354,6 +391,8 @@ def finish_turn(game_id):
     """Permet au joueur de mettre fin à son tour (phases IN_DISCARDING / IN_PLACING)"""
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.finish_turn(player_id)
         return _action_response(success, reason, game_id)
@@ -381,6 +420,8 @@ def submit_indices(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -396,6 +437,8 @@ def dismiss(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -408,6 +451,8 @@ def submit(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -424,6 +469,8 @@ def submit_hands(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -441,6 +488,8 @@ def submit_hands(game_id):
 def stop_arc_en_ciel(game_id):
     game = get_game(game_id)
     if game:
+        if _observer_readonly(game):
+            return _observer_readonly_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.stop_arc_en_ciel(player_id)
         return _action_response(success, reason, game_id)
@@ -454,6 +503,8 @@ def bet_on_casino(game_id):
     if not game:
         print("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
@@ -470,6 +521,8 @@ def use_role_power(game_id):
     if not game:
         print("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
+    if _observer_readonly(game):
+        return _observer_readonly_response()
     player_id = game.get_current_player().get_id()
     success, reason = game.use_role_power(player_id)
     return _action_response(success, reason, game_id)

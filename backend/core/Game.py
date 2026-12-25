@@ -208,7 +208,7 @@ class Game:
                         deck.insert(len(deck)//2, card)
 
 
-        self.test_compo()
+        # self.test_compo()
      
 
 

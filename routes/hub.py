@@ -34,7 +34,7 @@ def _require_pseudo() -> tuple[str | None, str | None]:
 
 @hub_bp.route("/", methods=["GET", "POST"])
 def index():
-    error = None
+    error = request.args.get("error")
 
     if request.method == "POST":
         action = request.form.get("action")
@@ -62,19 +62,26 @@ def index():
 
 @hub_bp.route("/observe/<game_id>", methods=["POST"])
 def observe(game_id):
-    pseudo, error = _require_pseudo()
-    if error:
-        return redirect(url_for("hub.index"))
-    
+    # Pseudo : formulaire, sinon session, sinon observateur anonyme
+    pseudo = (
+        request.form.get("pseudo", "").strip()
+        or (session.get("pseudo") or "").strip()
+        or "Observateur"
+    )
+
     from backend.game import get_game
     game = get_game(game_id)
     if not game:
-        return redirect(url_for("hub.index"))
+        return redirect(url_for(
+            "hub.index",
+            error="Partie introuvable ou expirée.",
+        ))
 
     session["pseudo"] = pseudo
+    session["observing_game_id"] = game.id
     # Redirige vers la vue observer en prenant la perspective du premier joueur par défaut
     first_player = game.players[0].name
-    return redirect(url_for("game.board_as", game_id=game_id, player_name=first_player))
+    return redirect(url_for("game.board_as", game_id=game.id, player_name=first_player))
 
 
 # ── Lobby ──────────────────────────────────────────────────────────────────────

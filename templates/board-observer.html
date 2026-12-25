@@ -137,8 +137,12 @@
     window.PSEUDO = "{{ pseudo }}";
     window.IS_OBSERVER = true;
   </script>
-  {# board.js volontairement exclu : l'observateur ne peut pas agir (jouer une carte, piocher, passer/terminer le tour…).
-     board-stream.js reste inclus pour que le plateau observé se mette à jour en temps réel comme sur board.html. #}
+  {# La vue observateur est en temps réel mais passive : board.js est chargé pour
+     fournir window.updateBoard (et les animations de cartes), tandis que
+     window.IS_OBSERVER = true neutralise toutes les actions (window.IS_MY_TURN reste false).
+     board-stream.js met ensuite le plateau à jour sur chaque game_update. #}
+  <script src="{{ url_for('static', filename='js/board.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/card-play-animation.js') }}"></script>
   <script src="{{ url_for('static', filename='js/components/theme-switcher.js') }}"></script>
   <script src="{{ url_for('static', filename='js/board-stream.js') }}"></script>
 {% endblock %}
