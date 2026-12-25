@@ -638,16 +638,58 @@ main {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 9px 0;
+    padding: 6px 0;
     border-bottom: 1px solid rgba(224,217,208,0.5);
 }
 
 .catalog-row:last-child { border-bottom: none; }
 
+/* Vignette de carte */
+.catalog-thumb {
+    flex-shrink: 0;
+    width: 42px;
+    height: 58px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 1px 4px rgba(59,48,40,0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.catalog-thumb-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Repli sans image : médaillon doré */
+.catalog-thumb--empty {
+    background: linear-gradient(145deg, var(--gold-light), var(--gold));
+    border-color: var(--gold);
+    color: rgba(255,255,255,0.9);
+}
+
+.catalog-thumb--empty::after {
+    content: '✦';
+    font-size: 1.05rem;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(59,48,40,0.25);
+}
+
 .catalog-label {
     flex: 1;
+    min-width: 0;
     font-size: 0.88rem;
+    line-height: 1.35;
     color: var(--text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 /* Stepper */
@@ -742,6 +784,10 @@ main {
     .overlay-total-footer { text-align: center; }
     .overlay-actions { justify-content: stretch; }
     .overlay-actions .btn { flex: 1; }
+
+    .catalog-row { gap: 10px; }
+    .catalog-thumb { width: 38px; height: 52px; }
+    .catalog-thumb--empty::after { font-size: 0.95rem; }
 }
 
 /* Navbar type 1 */

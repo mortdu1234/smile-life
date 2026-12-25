@@ -12,6 +12,7 @@ from backend.hub import (
 )
 from backend.game import load_presets
 from backend.core.cards.cardCatalog import get_catalog_nested, get_catalog_by_category, TYPE1_ORDER
+from backend.core.cards.LoaderCard import get_catalog_image_map
 
 hub_bp = Blueprint(
     "hub",
@@ -112,6 +113,7 @@ def lobby(game_id):
         presets=load_presets(),
         is_host=is_host,
         catalog_nested=get_catalog_nested() if is_host else {},
+        catalog_images=get_catalog_image_map() if is_host else {},
         type1_tabs=TYPE1_ORDER,          # ← importer aussi depuis cardCatalog
         custom_deck_total=custom_deck_total,
         )

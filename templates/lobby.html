@@ -256,6 +256,19 @@
             <div class="catalog-section-title">{{ type2_label }}</div>
             {% for card in cards %}
             <div class="catalog-row" data-label="{{ card.label|lower }}">
+              {% set thumb_img = catalog_images.get(card.id) %}
+              <span class="catalog-thumb{% if not thumb_img %} catalog-thumb--empty{% endif %}" aria-hidden="true">
+                {% if thumb_img %}
+                <img
+                  class="catalog-thumb-img"
+                  src="{{ url_for('static', filename=thumb_img) }}"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  onerror="this.parentElement.classList.add('catalog-thumb--empty'); this.remove();"
+                />
+                {% endif %}
+              </span>
               <span class="catalog-label">{{ card.label }}</span>
               <div class="stepper">
                 <button class="step-btn" onclick="adjustCount('{{ card.id }}', -1)">−</button>

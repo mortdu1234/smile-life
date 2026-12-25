@@ -3,6 +3,8 @@ Registre des cartes : mappe les card_id du preset JSON vers les classes Card.
 Ajoute ici chaque nouvelle carte ; le reste du code n'a pas à changer.
 """
 from __future__ import annotations
+from functools import lru_cache
+from pathlib import Path
 from backend.core.cards.CardAttributes import Extention
 # cartes
 
@@ -470,3 +472,63 @@ def build_card(card_id: str) -> Card | None:
     if factory is None:
         return None
     return factory()
+
+
+# ── Correspondance id catalogue → clé du registre ─────────────────────────────
+# Quelques ids du catalogue diffèrent de leur clé dans _REGISTRY.
+_CATALOG_ID_ALIASES: dict[str, str] = {
+    "roles_ange": "roles__ange",
+    "roles_vampire": "roles__vampire",
+    "roles_sorciere": "roles__sorciere",
+    "roles_sirene": "roles__sirene",
+    "roles_mutant": "roles__mutant",
+    "roles_magicien": "roles__magicien",
+    "roles_loupgarou": "roles__loupgarou",
+    "roles_fee": "roles__fee",
+    "roles_demon": "roles__demon",
+    "roles_chasseur": "roles__chasseur",
+    "girl_power": "gril_power",
+}
+
+_STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
+
+
+@lru_cache(maxsize=1)
+def _build_catalog_image_map() -> dict[str, str]:
+    """Construit la table card_id (catalogue) → image_path relatif à static/.
+
+    Les factories sont appelées pour lire image_path ; le compteur global
+    _next_id est sauvegardé puis restauré pour ne pas perturber les cartes.
+    Les images absentes de static/ sont exclues.
+    """
+    global _next_id
+    from backend.core.cards.cardCatalog import CATALOG
+
+    saved_next_id = _next_id
+    images: dict[str, str] = {}
+    try:
+        for entry in CATALOG:
+            card_id = entry["id"]
+            registry_id = _CATALOG_ID_ALIASES.get(card_id, card_id)
+            if registry_id not in _REGISTRY:
+                continue
+            card = build_card(registry_id)
+            if card is None:
+                continue
+            # Les rôles exposent img_path (PlayerRole), les cartes image_path.
+            image_path = getattr(card, "image_path", None) or getattr(card, "img_path", None)
+            if image_path and (_STATIC_DIR / image_path).is_file():
+                images[card_id] = image_path
+    finally:
+        _next_id = saved_next_id
+    return images
+
+
+def get_catalog_image_map() -> dict[str, str]:
+    """Retourne {card_id du catalogue: image_path relatif à static/}.
+
+    Seules les cartes dont l'image existe effectivement sous static/ sont
+    incluses. Retourne une copie pour que l'appelant ne puisse pas muter
+    le cache interne.
+    """
+    return dict(_build_catalog_image_map())
