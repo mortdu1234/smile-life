@@ -29,6 +29,14 @@ from .hub import get_room, mark_playing
 from .store import game_save, game_get, game_delete
 from .core.cards.LoaderCard import build_card
 
+# ── Registre des interfaces de bots : bot_type -> classe UserIO ────────────────
+# Point d'extension : ajouter une entrée ici pour un nouveau type de bot.
+BOT_INTERFACES: dict[str, type] = {
+    "random": BotIO,
+}
+
+DEFAULT_BOT_TYPE = "random"
+
 # ── Presets ────────────────────────────────────────────────────────────────────
 
 _ROOT = Path(__file__).parent.parent
@@ -135,7 +143,20 @@ def start_game(game_id: str, host_pseudo: str) -> tuple[Game | None, str | None]
     players = []
     for idx, entry in enumerate(room["players"]):
         if isinstance(entry, dict) and entry.get("is_bot"):
-            players.append(BotPlayer(entry["name"], idx, BotIO()))
+            bot_type = entry.get("bot_type")
+            if not bot_type:
+                bot_type = DEFAULT_BOT_TYPE
+            io_cls = BOT_INTERFACES.get(bot_type)
+            if io_cls is None:
+                print(
+                    f"[bots] bot_type inconnu « {bot_type} » pour {entry.get('name')} : "
+                    f"repli sur {DEFAULT_BOT_TYPE}"
+                )
+                bot_type = DEFAULT_BOT_TYPE
+                io_cls = BOT_INTERFACES[DEFAULT_BOT_TYPE]
+            bot = BotPlayer(entry["name"], idx, io_cls())
+            bot.bot_type = bot_type
+            players.append(bot)
         else:
             name = entry if isinstance(entry, str) else entry["name"]
             players.append(Player(name, idx, WebIO()))

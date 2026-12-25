@@ -117,7 +117,7 @@ def lobby_add_bot(game_id):
         pass
     bot_count = sum(1 for p in room['players'] if isinstance(p, dict) and p.get('is_bot'))
     bot_name = f"Bot {bot_count + 1}"
-    room['players'].append({'name': bot_name, 'is_bot': True})
+    room['players'].append({'name': bot_name, 'is_bot': True, 'bot_type': 'random'})
     return jsonify({'players': room['players'], 'host': room['host']})
 
 @hub_bp.route('/lobby/<game_id>/remove-bot', methods=['POST'])

@@ -12,6 +12,12 @@ from backend.webSocket import broadcast_game
 import gevent
 import time
 
+# Parties dont l'ordonnanceur de bots est déjà actif (anti-doublon)
+_scheduled_bot_games: set[str] = set()
+
+# Borne de sécurité : nombre maximum de tours de bots enchaînés par greenlet
+_MAX_BOT_TURNS = 50
+
 game_bp = Blueprint(
     "game",
     __name__,
@@ -44,10 +50,54 @@ def _card_id_from_body() -> tuple[int | None, str]:
 
 
 
+def _schedule_bots(game_id: str) -> None:
+    """Démarre (si nécessaire) l'ordonnanceur de bots en arrière-plan."""
+    if game_id in _scheduled_bot_games:
+        return
+    game = get_game(game_id)
+    if not game:
+        return
+    if not getattr(game.get_current_player(), "is_bot", False):
+        return
+    _scheduled_bot_games.add(game_id)
+    gevent.spawn(_run_bot_turns, game_id)
+
+
+def _run_bot_turns(game_id: str) -> None:
+    """Greenlet qui joue les tours des bots consécutifs de la partie."""
+    try:
+        for _ in range(_MAX_BOT_TURNS):
+            game = get_game(game_id)
+            if not game:
+                break
+            player = game.get_current_player()
+            if not getattr(player, "is_bot", False):
+                break
+            broadcast_game(game)
+            gevent.sleep(0.5)
+
+            # Re-vérification après la pause (la partie a pu être supprimée)
+            game = get_game(game_id)
+            if not game:
+                break
+            player = game.get_current_player()
+            if not getattr(player, "is_bot", False):
+                break
+            try:
+                player.get_interface().play_turn(player, game)
+            except Exception as exc:
+                print(f"[bots] erreur pendant le tour de {player.name} ({game_id}) : {exc}")
+                break
+            broadcast_game(game)
+    finally:
+        _scheduled_bot_games.discard(game_id)
+
+
 def _action_response(success: bool, reason: str, game_id: str):
     if success:
         game = get_game(game_id)
         broadcast_game(game)
+        _schedule_bots(game_id)
         pseudo = session.get("pseudo")
         state = game.to_dict(viewer=pseudo) if game else None
         return jsonify({"ok": True, "state": state})
@@ -104,6 +154,7 @@ def start():
     if error:
         return redirect(url_for("hub.lobby", game_id=game_id, error=error))
 
+    _schedule_bots(game_id)
     return redirect(url_for("game.play", game_id=game_id))
 
 

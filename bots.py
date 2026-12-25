@@ -1,112 +1,87 @@
 """
-simulate_bot_game.py
---------------------
-Lance une partie complète entre deux bots et affiche le résultat.
+bots.py
+-------
+Lance une partie complète entre deux bots aléatoires et affiche le résultat.
 
 Usage (depuis la racine du projet) :
-    python -m simulate_bot_game
-ou
-    python simulate_bot_game.py
+    python bots.py
+    python bots.py --games 3
 """
 
+import argparse
+import json
 import random
-import sys
 
 # ── Imports du projet ─────────────────────────────────────────────────────────
+from backend.core.BotPlayer import BotPlayer
 from backend.core.Game import Game, TurnState
-from backend.core.Player import Player
-from backend.core.cards.LoaderCard import build_card
+from backend.game import _build_cards
 from backend.userIo.botIO import BotIO
 
 # ── Paramètres de simulation ──────────────────────────────────────────────────
-MAX_TURNS   = 300   # sécurité anti-boucle infinie
-DECK_COPIES = 2     # nombre d'exemplaires de chaque carte dans le deck
+MAX_TURNS    = 300   # sécurité anti-boucle infinie
+MAX_STALLS   = 3     # tours consécutifs sans progression tolérés
+MAX_ERRORS   = 20    # erreurs moteur préexistantes tolérées avant arrêt
+DEFAULT_GAMES = 1    # nombre de parties lancées par défaut
+PRESET_PATH  = "preset/standard.json"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Construction du deck
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_deck() -> list:
-    """Construit un deck mélangé à partir du catalogue complet."""
-    import json
-    from backend.game import _build_cards
-    
-    with open("preset/standard.json", "r", encoding="utf-8") as f:
+def build_deck() -> tuple[list, list]:
+    """Construit un deck mélangé et les rôles disponibles à partir du preset."""
+    with open(PRESET_PATH, "r", encoding="utf-8") as f:
         preset = json.load(f)
-    deck = _build_cards(preset)
+    deck, availables_roles = _build_cards(preset)
     random.shuffle(deck)
-    return deck
+    return deck, availables_roles
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Calcul du score (smiles) d'un joueur
+#  Contournement d'un bug préexistant (hors périmètre de bots.py)
 # ─────────────────────────────────────────────────────────────────────────────
 
-def compute_score(player: Player) -> int:
-    """Somme les smiles de toutes les cartes posées."""
-    return sum(card.get_smiles() for card in player.cards.values())
+def _apply_vengeance_workaround() -> None:
+    """Rend le nom `Hardship` visible dans Vengeance.py sans modifier ce fichier.
 
+    Bug préexistant : Vengeance.select_harship utilise `Hardship` alors que
+    l'import est placé sous TYPE_CHECKING. On expose le symbole au module au
+    runtime pour que la simulation puisse continuer, en le signalant.
+    """
+    import importlib
+    from backend.core.cards.hardships.HardshipCard import Hardship
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  Tour d'un bot
-# ─────────────────────────────────────────────────────────────────────────────
-
-def play_bot_turn(game: Game) -> None:
-    """Exécute un tour complet pour le bot courant."""
-    player = game.get_current_player()
-    pid    = player.get_id()
-
-    # ── Cas : joueur doit passer un ou plusieurs tours ────────────────────────
-    if player.skip_turn > 0:
-        game.skip_turn(pid)
-        return
-
-    # ── Phase PIOCHE ──────────────────────────────────────────────────────────
-    if game.turn_state == TurnState.PIOCHE:
-        # Tente de piocher depuis la défausse si la carte est jouable
-        last_discard = game.get_last_discard()
-        if last_discard:
-            ok, _ = last_discard.can_be_played(player, game)
-            if ok and random.random() < 0.3:          # 30 % de chance de prendre la défausse
-                game.draw_card_from_discard(pid)
-                return
-
-        # Sinon pioche dans la pioche normale
-        if game.deck:
-            game.draw_card_from_deck(pid)
-        else:
-            # Pioche vide : on passe le tour (fin de partie imminente)
-            return
-
-    # ── Phase POSE ────────────────────────────────────────────────────────────
-    if game.turn_state == TurnState.POSE:
-        hand = player.get_hand()
-        if not hand:
-            return
-
-        # Essaie de jouer une carte au hasard parmi celles qui sont jouables
-        playable = []
-        for card in hand:
-            ok, _ = card.can_be_played(player, game)
-            if ok:
-                playable.append(card)
-
-        if playable:
-            chosen = random.choice(playable)
-            success, reason = game.place_card(pid, chosen.get_id())
-            if success:
-                return
-            # En cas d'échec inattendu, on se défausse
-            game.discard_card_from_hand(pid, chosen.get_id())
-        else:
-            # Aucune carte jouable : défausse une carte aléatoire
-            chosen = random.choice(hand)
-            game.discard_card_from_hand(pid, chosen.get_id())
+    module = importlib.import_module("backend.core.cards.specials.Vengeance")
+    if not hasattr(module, "Hardship"):
+        module.Hardship = Hardship
+        print("[ATTENTION] Bug préexistant Vengeance (Hardship non importé) : "
+              "contourné au runtime dans la simulation uniquement.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Point d'entrée
+#  Détection de blocage
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _state_signature(game: Game) -> tuple:
+    """Empreinte compacte de l'état pour détecter un tour sans progression."""
+    return (
+        game.player_turn,
+        game.turn_state,
+        len(game.deck),
+        len(game.discard),
+        len(game.center_cards_played),
+        tuple(len(p.get_hand()) for p in game.players),
+        tuple(len(p.cards) for p in game.players),
+        tuple(p.skip_turn for p in game.players),
+        len(game.historique),
+        tuple(sorted((str(k), v) for k, v in game.game_state.items())),
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Simulation d'une partie
 # ─────────────────────────────────────────────────────────────────────────────
 
 def simulate() -> None:
@@ -115,69 +90,95 @@ def simulate() -> None:
     print("=" * 60)
 
     # Création des bots
-    bot1 = Player("Bot-Alpha", 0, BotIO())
-    bot2 = Player("Bot-Beta",  1, BotIO())
+    bot1 = BotPlayer("Bot-Alpha", 0, BotIO())
+    bot2 = BotPlayer("Bot-Beta",  1, BotIO())
 
-    # Deck
-    deck = build_deck()
+    _apply_vengeance_workaround()
+
+    # Deck + rôles
+    deck, availables_roles = build_deck()
     print(f"[INIT] Deck construit : {len(deck)} cartes")
+    print(f"[INIT] Rôles disponibles : {len(availables_roles)}")
 
     # Partie
-    game = Game(id="SIM-001", players=[bot1, bot2], deck=deck)
-    print(f"[INIT] Partie lancée —\n")
+    game = Game(id="SIM-001", players=[bot1, bot2], deck=deck, availables_roles=availables_roles)
+    game.first_round()
+    print("[INIT] Partie lancée —\n")
 
-    winner = None
-    turn   = 0
+    turn = 0
+    stalled = 0
+    engine_errors: list[str] = []
+    end_reason = "limite de tours atteinte"
 
     while turn < MAX_TURNS:
-        turn += 1
         current = game.get_current_player()
 
-        # Vérification victoire avant le tour
-        for p in game.players:
-            if len(game.deck) == 0:
-                winner = None
-                score = 0
-                for player in game.players:
-                    score_p = player.get_smiles()
-                    if score_p > score:
-                        winner = player
-                        score = score_p
+        # Pioche vide : plus rien à piocher sauf si le joueur doit simplement passer.
+        if not game.deck and game.turn_state == TurnState.PIOCHE and current.skip_turn <= 0:
+            end_reason = "pioche vide"
+            print(f"[INFO] Tour {turn + 1} — Pioche vide, fin de partie !")
+            break
+
+        before = _state_signature(game)
+        try:
+            current.get_interface().play_turn(current, game)
+        except Exception as exc:  # bug moteur préexistant : on continue proprement
+            error = f"{type(exc).__name__}: {exc}"
+            engine_errors.append(error)
+            print(f"[ATTENTION] Tour {turn + 1} — erreur moteur préexistante ignorée : {error}")
+        turn += 1
+
+        if _state_signature(game) == before:
+            stalled += 1
+            if stalled >= MAX_STALLS:
+                end_reason = (
+                    f"blocage détecté après {stalled} tours sans progression "
+                    f"(état={game.turn_state.value}, pioche={len(game.deck)})"
+                )
+                print(f"[ATTENTION] Le bot {current.name} n'a pas pu progresser — {end_reason}")
                 break
-        if winner:
-            break
+        else:
+            stalled = 0
 
-        # Vérifie que la pioche n'est pas vide
-        if not game.deck and game.turn_state == TurnState.PIOCHE:
-            print(f"[INFO] Tour {turn} — Pioche vide, fin de partie !")
+        if len(engine_errors) >= MAX_ERRORS:
+            end_reason = f"trop d'erreurs moteur préexistantes ({len(engine_errors)})"
+            print(f"[ATTENTION] {end_reason}")
             break
-
-        play_bot_turn(game)
 
     # ── Résultats ─────────────────────────────────────────────────────────────
     print("\n" + "=" * 60)
-    print(f"  FIN DE PARTIE après {turn} tour(s)")
+    print(f"  FIN DE PARTIE après {turn} tour(s) — {end_reason}")
+    if engine_errors:
+        print(f"  Erreurs moteur préexistantes rencontrées (ignorées) : {len(engine_errors)}")
     print("=" * 60)
 
-    scores = {p.name: compute_score(p) for p in game.players}
-    for name, score in scores.items():
-        print(f"  {name:<15} : {score} smiles  ({len(game.players[0].cards if name == bot1.name else game.players[1].cards)} cartes posées)")
+    results = [(p, p.get_smiles()) for p in game.players]
+    for player, score in results:
+        print(f"  {player.name:<15} : {score} smiles  ({len(player.cards)} cartes posées)")
 
-    if winner:
-        print(f"\n🏆  VAINQUEUR : {winner.name} avec {scores[winner.name]} smiles !")
+    best_score = max(score for _, score in results)
+    winners = [player for player, score in results if score == best_score]
+    if len(winners) > 1:
+        names = " et ".join(p.name for p in winners)
+        print(f"\n🤝  ÉGALITÉ : {names} avec {best_score} smiles !")
     else:
-        best = max(scores, key=lambda n: scores[n])
-        if list(scores.values()).count(scores[best]) > 1:
-            print("\n🤝  ÉGALITÉ !")
-        else:
-            print(f"\n🏆  VAINQUEUR (meilleur score) : {best} avec {scores[best]} smiles !")
+        print(f"\n🏆  VAINQUEUR : {winners[0].name} avec {best_score} smiles !")
 
-    print("\n── Historique des 5 dernières actions ──")
+    print("\n── Historique des dernières actions ──")
     for line in game.historique:
         print(f"  • {line}")
     print("=" * 60)
 
 
-if __name__ == "__main__":
-    for i in range(5000):
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Simulation de parties bot vs bot.")
+    parser.add_argument("--games", type=int, default=DEFAULT_GAMES,
+                        help=f"nombre de parties à lancer (défaut : {DEFAULT_GAMES})")
+    args = parser.parse_args()
+
+    for _ in range(max(1, args.games)):
         simulate()
+
+
+if __name__ == "__main__":
+    main()
