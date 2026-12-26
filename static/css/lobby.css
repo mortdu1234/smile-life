@@ -218,6 +218,40 @@ main {
 
 .slot.me .slot-tag { background: rgba(184,154,106,0.15); color: var(--gold); }
 
+/* ── BOT CONTROLS ── */
+.bot-add-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.bot-add-controls .btn-add-bot { margin-left: 0; }
+
+.bot-type-select {
+    font-family: 'Outfit', sans-serif;
+    font-size: 0.75rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 8px;
+    max-width: 140px;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.bot-type-select:hover { border-color: var(--gold-light); }
+
+.bot-type-select:focus {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px rgba(184,154,106,0.25);
+}
+
+.slot.empty:focus-within { opacity: 1; }
+
 /* ── DECK TABS ── */
 .deck-tabs {
     display: flex;
@@ -774,6 +808,11 @@ main {
     .container { padding: 0 20px; }
     .card      { padding: 28px 20px; }
     .actions   { flex-direction: column; }
+
+    .slot.empty { flex-wrap: wrap; }
+    .slot.empty .slot-name { min-width: 0; }
+    .bot-add-controls { width: 100%; margin-left: 0; }
+    .bot-type-select { flex: 1; min-width: 0; max-width: none; }
 
     .overlay-panel { max-height: 92vh; }
     .overlay-header,

@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Callable
 from pathlib import Path
 
 from backend.core.BotPlayer import BotPlayer
 from backend.core.roles.PlayerRole import PlayerRole
 
 from .webSocket import broadcast_game
+from .userIo.interface import UserIO
 from .userIo.web import WebIO
 from .userIo.botIO import BotIO
+from .userIo.learningBotIO import LearningBotIO
 
 from .core.Game import Game
 from .core.Player import Player
@@ -29,13 +32,28 @@ from .hub import get_room, mark_playing
 from .store import game_save, game_get, game_delete
 from .core.cards.LoaderCard import build_card
 
-# ── Registre des interfaces de bots : bot_type -> classe UserIO ────────────────
+# ── Registre des interfaces de bots : bot_type -> factory UserIO ───────────────
 # Point d'extension : ajouter une entrée ici pour un nouveau type de bot.
-BOT_INTERFACES: dict[str, type] = {
+BOT_INTERFACES: dict[str, Callable[[], UserIO]] = {
     "random": BotIO,
+    "learning_easy": lambda: LearningBotIO(epsilon=0.30, bot_type="learning_easy"),
+    "learning_medium": lambda: LearningBotIO(epsilon=0.12, bot_type="learning_medium"),
+    "learning_expert": lambda: LearningBotIO(epsilon=0.03, bot_type="learning_expert"),
 }
 
 DEFAULT_BOT_TYPE = "random"
+
+BOT_TYPE_LABELS: list[dict] = [
+    {"value": "random", "label": "Aléatoire", "level": None},
+    {"value": "learning_easy", "label": "IA Facile", "level": "facile"},
+    {"value": "learning_medium", "label": "IA Moyenne", "level": "moyen"},
+    {"value": "learning_expert", "label": "IA Experte", "level": "expert"},
+]
+
+
+def get_bot_types() -> list[dict]:
+    """Retourne les types de bots sélectionnables dans le lobby."""
+    return [dict(entry) for entry in BOT_TYPE_LABELS]
 
 # ── Presets ────────────────────────────────────────────────────────────────────
 
@@ -146,16 +164,15 @@ def start_game(game_id: str, host_pseudo: str) -> tuple[Game | None, str | None]
             bot_type = entry.get("bot_type")
             if not bot_type:
                 bot_type = DEFAULT_BOT_TYPE
-            io_cls = BOT_INTERFACES.get(bot_type)
-            if io_cls is None:
+            io_factory = BOT_INTERFACES.get(bot_type)
+            if io_factory is None:
                 print(
                     f"[bots] bot_type inconnu « {bot_type} » pour {entry.get('name')} : "
                     f"repli sur {DEFAULT_BOT_TYPE}"
                 )
                 bot_type = DEFAULT_BOT_TYPE
-                io_cls = BOT_INTERFACES[DEFAULT_BOT_TYPE]
-            bot = BotPlayer(entry["name"], idx, io_cls())
-            bot.bot_type = bot_type
+                io_factory = BOT_INTERFACES[DEFAULT_BOT_TYPE]
+            bot = BotPlayer(entry["name"], idx, io_factory(), bot_type=bot_type)
             players.append(bot)
         else:
             name = entry if isinstance(entry, str) else entry["name"]

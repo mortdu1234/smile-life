@@ -71,12 +71,26 @@
           {% for i in range(room.max_players) %}
             {% if i < room.players|length %}
               {% set player = room.players[i] %}
-              <div class="slot filled {% if player == pseudo %}me{% endif %}">
-                <div class="avatar">{{ player[0]|upper }}</div>
-                <div class="slot-name">{{ player }}</div>
-                {% if player == room.host %}
+              {% set is_bot_player = player is mapping %}
+              {% set pname = player.name if is_bot_player else player %}
+              {% set btype = player.get('bot_type') if is_bot_player else none %}
+              <div class="slot filled {% if pname == pseudo and not is_bot_player %}me{% endif %}{% if is_bot_player %} bot{% endif %}">
+                <div class="avatar">{{ '🤖' if is_bot_player else pname[0]|upper }}</div>
+                <div class="slot-name">{{ pname }}</div>
+                {% if is_bot_player %}
+                  {% set ns = namespace(label='Bot') %}
+                  {% if btype and btype != 'random' %}
+                    {% for t in bot_types %}
+                      {% if t.value == btype %}{% set ns.label = t.label %}{% endif %}
+                    {% endfor %}
+                  {% endif %}
+                  <div class="slot-tag bot-tag">🤖 {{ ns.label }}</div>
+                  {% if is_host %}
+                  <button class="btn-remove-bot" onclick="removeBot('{{ pname }}')">✕</button>
+                  {% endif %}
+                {% elif pname == room.host %}
                   <div class="slot-tag">Hôte</div>
-                {% elif player == pseudo %}
+                {% elif pname == pseudo %}
                   <div class="slot-tag">Vous</div>
                 {% endif %}
               </div>
@@ -85,7 +99,14 @@
                 <div class="avatar">🤖</div>
                 <div class="slot-name">En attente d'un joueur…</div>
                 {% if is_host %}
-                <button class="btn-add-bot" onclick="addBot({{ i }})">+ Bot</button>
+                <div class="bot-add-controls">
+                  <select class="bot-type-select" id="bot-type-{{ i }}" aria-label="Type de bot">
+                    {% for t in bot_types %}
+                    <option value="{{ t.value }}">{{ t.label }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="btn-add-bot" onclick="addBot({{ i }})">+ Bot</button>
+                </div>
                 {% endif %}
               </div>
             {% endif %}
@@ -306,6 +327,7 @@
     const IS_HOST   = {{ 'true' if is_host else 'false' }};
     const GAME_URL  = "{{ url_for('game.play', game_id=room.id) }}";
     const HAS_CUSTOM_DECK = {{ 'true' if room.get('custom_deck') else 'false' }};
+    const BOT_TYPES = {{ bot_types|tojson }};
 
     // ── Onglets Presets / Personnalisé ─────────────────────────────────────
     function switchTab(tab) {
@@ -455,12 +477,44 @@
     }
 
     // ── Bots ───────────────────────────────────────────────────────────────
+    function _esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+    }
+
+    function _botLabel(botType) {
+      if (!botType || botType === 'random') return '🤖 Bot';
+      const entry = BOT_TYPES.find(t => t.value === botType);
+      return entry ? `🤖 ${_esc(entry.label)}` : '🤖 Bot';
+    }
+
+    // Sélections en cours des sélecteurs de type de bot (préservées au polling)
+    const _botSelections = {};
+
+    {% if is_host %}
+    function _botSelectHtml(slotIndex, selected) {
+      const options = BOT_TYPES.map(t =>
+        `<option value="${_esc(t.value)}"${t.value === selected ? ' selected' : ''}>${_esc(t.label)}</option>`
+      ).join('');
+      return `<select class="bot-type-select" id="bot-type-${slotIndex}" aria-label="Type de bot">${options}</select>`;
+    }
+
+    function _emptySlotControls(slotIndex) {
+      const selected = _botSelections['bot-type-' + slotIndex];
+      return `<div class="bot-add-controls">${_botSelectHtml(slotIndex, selected)}` +
+        `<button class="btn-add-bot" onclick="addBot(${slotIndex})">+ Bot</button></div>`;
+    }
+    {% endif %}
+
     async function addBot(slotIndex) {
       try {
+        const select = document.getElementById('bot-type-' + slotIndex);
+        const botType = select ? select.value : 'random';
         const res  = await fetch(`${window.BASE_URL}/hub/lobby/${ROOM_ID}/add-bot`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ slot: slotIndex }),
+          body: JSON.stringify({ slot: slotIndex, bot_type: botType }),
         });
         const data = await res.json();
         if (!res.ok) { alert(data.error || 'Impossible d\'ajouter un bot.'); return; }
@@ -489,6 +543,17 @@
       el.addEventListener('mouseenter', () => { _pollPaused = true; });
       el.addEventListener('mouseleave', () => { _pollPaused = false; });
     });
+    document.addEventListener('focusin', e => {
+      if (e.target.matches?.('.bot-type-select')) _pollPaused = true;
+    });
+    document.addEventListener('focusout', e => {
+      if (e.target.matches?.('.bot-type-select')) _pollPaused = false;
+    });
+    document.addEventListener('change', e => {
+      if (e.target.matches?.('.bot-type-select')) {
+        _botSelections[e.target.id] = e.target.value;
+      }
+    });
     {% endif %}
 
     const PSEUDO    = "{{ pseudo }}";
@@ -498,28 +563,29 @@
       const slots = document.querySelectorAll('.slot');
       slots.forEach((slot, i) => {
         if (i < players.length) {
-          const p = players[i]; // peut être string ou {name, is_bot}
-          const name   = typeof p === 'object' ? p.name    : p;
-          const is_bot = typeof p === 'object' ? p.is_bot  : false;
-          const isMe   = name === PSEUDO;
-          const isHost = name === host;
+          const p = players[i]; // peut être string ou {name, is_bot, bot_type}
+          const name    = typeof p === 'object' ? p.name     : p;
+          const is_bot  = typeof p === 'object' ? p.is_bot   : false;
+          const botType = typeof p === 'object' ? p.bot_type : null;
+          const isMe    = !is_bot && name === PSEUDO;
+          const isHost  = !is_bot && name === host;
           slot.className = 'slot filled' + (isMe ? ' me' : '') + (is_bot ? ' bot' : '');
           let tag = '';
-          if (is_bot)       tag = '<div class="slot-tag bot-tag">🤖 Bot</div>';
+          if (is_bot)       tag = `<div class="slot-tag bot-tag">${_botLabel(botType)}</div>`;
           else if (isHost)  tag = '<div class="slot-tag">Hôte</div>';
           else if (isMe)    tag = '<div class="slot-tag">Vous</div>';
           const removeBtn = IS_HOST && is_bot
-            ? `<button class="btn-remove-bot" onclick="removeBot('${name}')">✕</button>`
+            ? `<button class="btn-remove-bot" onclick="removeBot('${_esc(name)}')">✕</button>`
             : '';
           slot.innerHTML = `
-            <div class="avatar">${is_bot ? '🤖' : name[0].toUpperCase()}</div>
-            <div class="slot-name">${name}</div>
+            <div class="avatar">${is_bot ? '🤖' : _esc(name[0].toUpperCase())}</div>
+            <div class="slot-name">${_esc(name)}</div>
             ${tag}${removeBtn}
           `;
         } else {
-          const addBotBtn = IS_HOST
-            ? `<button class="btn-add-bot" onclick="addBot(${i})">+ Bot</button>`
-            : '';
+          const prevSelect = document.getElementById('bot-type-' + i);
+          if (prevSelect) _botSelections[prevSelect.id] = prevSelect.value;
+          const addBotBtn = IS_HOST ? _emptySlotControls(i) : '';
           slot.className = 'slot empty';
           slot.innerHTML = `
             <div class="avatar">?</div>

@@ -9,8 +9,9 @@ from flask import Blueprint, request, redirect, url_for, session, render_templat
 from backend.hub import (
     create_room, get_room, get_open_rooms,
     join_room, leave_room, set_preset, set_custom_deck,
+    room_save,
 )
-from backend.game import load_presets
+from backend.game import load_presets, get_bot_types, BOT_INTERFACES
 from backend.core.cards.cardCatalog import get_catalog_nested, get_catalog_by_category, TYPE1_ORDER
 from backend.core.cards.LoaderCard import get_catalog_image_map
 
@@ -116,25 +117,73 @@ def lobby(game_id):
         catalog_images=get_catalog_image_map() if is_host else {},
         type1_tabs=TYPE1_ORDER,          # ← importer aussi depuis cardCatalog
         custom_deck_total=custom_deck_total,
+        bot_types=get_bot_types(),
         )
+
+# Préfixe de nom par type de bot (le numéro est ajouté pour garantir l'unicité)
+_BOT_NAME_PREFIXES = {
+    "random": "Bot",
+    "learning_easy": "Bot IA Facile",
+    "learning_medium": "Bot IA Moyenne",
+    "learning_expert": "Bot IA Experte",
+}
+
 
 @hub_bp.route('/lobby/<game_id>/add-bot', methods=['POST'])
 def lobby_add_bot(game_id):
-    room = get_room(game_id)  # ta logique de récup de room
-    if not room or request.json.get('pseudo') != room['host']:
-        # optionnel : vérification hôte via session
-        pass
-    bot_count = sum(1 for p in room['players'] if isinstance(p, dict) and p.get('is_bot'))
-    bot_name = f"Bot {bot_count + 1}"
-    room['players'].append({'name': bot_name, 'is_bot': True, 'bot_type': 'random'})
+    room = get_room(game_id)
+    if not room:
+        return jsonify({"error": "Partie introuvable."}), 404
+    if session.get("pseudo") != room["host"]:
+        return jsonify({"error": "Seul l'hôte peut ajouter un bot."}), 403
+    if room["status"] != "waiting":
+        return jsonify({"error": "La partie a déjà commencé."}), 400
+    if len(room["players"]) >= room["max_players"]:
+        return jsonify({"error": "La partie est complète."}), 400
+
+    data = request.get_json(silent=True) or {}
+    bot_type = data.get("bot_type") or "random"
+    if not isinstance(bot_type, str) or bot_type not in BOT_INTERFACES:
+        return jsonify({"error": "Type de bot inconnu."}), 400
+
+    existing_names = {
+        p.get("name") if isinstance(p, dict) else p
+        for p in room["players"]
+    }
+    prefix = _BOT_NAME_PREFIXES.get(bot_type, "Bot")
+    bot_count = sum(
+        1 for p in room["players"]
+        if isinstance(p, dict) and p.get("is_bot")
+        and (p.get("bot_type") or "random") == bot_type
+    )
+    n = bot_count + 1
+    while f"{prefix} {n}" in existing_names:
+        n += 1
+    bot_name = f"{prefix} {n}"
+
+    room['players'].append({'name': bot_name, 'is_bot': True, 'bot_type': bot_type})
+    room_save(room)
     return jsonify({'players': room['players'], 'host': room['host']})
+
 
 @hub_bp.route('/lobby/<game_id>/remove-bot', methods=['POST'])
 def lobby_remove_bot(game_id):
     room = get_room(game_id)
-    name = request.json.get('name')
+    if not room:
+        return jsonify({"error": "Partie introuvable."}), 404
+    if session.get("pseudo") != room["host"]:
+        return jsonify({"error": "Seul l'hôte peut retirer un bot."}), 403
+    if room["status"] != "waiting":
+        return jsonify({"error": "La partie a déjà commencé."}), 400
+
+    data = request.get_json(silent=True) or {}
+    name = data.get("name")
+    if not name:
+        return jsonify({"error": "Nom du bot manquant."}), 400
+
     room['players'] = [p for p in room['players']
                        if not (isinstance(p, dict) and p.get('name') == name and p.get('is_bot'))]
+    room_save(room)
     return jsonify({'players': room['players'], 'host': room['host']})
 # ── Statut JSON (polling des non-hôtes) ───────────────────────────────────────
 

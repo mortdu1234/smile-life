@@ -97,6 +97,19 @@ def _run_bot_turns(game_id: str) -> None:
             except Exception as exc:
                 print(f"[bots] erreur pendant le tour de {player.name} ({game_id}) : {exc}")
                 break
+
+            # Hook d'apprentissage de tour (duck typing) : ne casse jamais la boucle.
+            interface = player.get_interface()
+            observe_turn_end = getattr(interface, "observe_turn_end", None)
+            if callable(observe_turn_end):
+                try:
+                    observe_turn_end(player, game)
+                except Exception as exc:
+                    print(
+                        f"[bots] hook apprentissage ignoré pendant le tour de "
+                        f"{player.name} ({game_id}) : {exc}"
+                    )
+
             broadcast_game(game)
     finally:
         _scheduled_bot_games.discard(game_id)
