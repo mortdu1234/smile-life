@@ -1,17 +1,21 @@
+import logging
 from backend.core.Game import Game
 from backend.core.Player import Player
 
 from .HardshipCard import Hardship
 from ...PlayerCardGroup import PlayedCardGroup as groupe
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.Game import Game
     from backend.core.Player import Player
 
 class Porc(Hardship):
     def can_be_targeted(self, player: "Player", game: "Game") -> bool:
         if player.get_wedding() is not None:
-            print("[DEBUG] tentative de jouer Porc sur un joueur marié, ce qui est interdit")
+            logger.debug("[DEBUG] tentative de jouer Porc sur un joueur marié, ce qui est interdit")
             return False
         return super().can_be_targeted(player, game)
 

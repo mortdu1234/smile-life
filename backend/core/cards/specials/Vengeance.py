@@ -1,8 +1,12 @@
+import logging
 from .SpecialCard import SpecialCard
 
 from backend.core.PlayerCardGroup import PlayedCardGroup as groupe
 from backend.userIo.interface import IOType
 from typing import TYPE_CHECKING
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from backend.userIo.interface import UserIO
@@ -35,12 +39,13 @@ class Vengeance(SpecialCard):
         return cards_availables
 
     def select_harship(self, game: "Game", interface: "UserIO") -> bool:
+        from backend.core.cards.hardships.HardshipCard import Hardship
         cards_availables = self.get_available_hardships(game)
         selected_card: "Card | None" = interface.ask_card(prompt="Selection de la carte malus", cards=cards_availables, kind=IOType.CARD_PICKER)
         if not selected_card:
             return False
         if not isinstance(selected_card, Hardship):
-            print("[ERROR] la carte sélectionnée n'est pas une HARDSHIP")
+            logger.error("[ERROR] la carte sélectionnée n'est pas une HARDSHIP")
             return False
         self.hardship_card = selected_card
         return True

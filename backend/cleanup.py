@@ -3,12 +3,13 @@ Nettoyage automatique des salles et parties inactives.
 
 Deux timeouts configurables (en secondes) :
   - ROOM_TTL  : salle d'attente sans activité  → défaut 10 min
-  - GAME_TTL  : partie en cours sans activité  → défaut 60 min
+  - GAME_TTL  : partie en cours sans activité  → défaut 5 h
 
 Lancement :  start_cleanup_worker()  (appelé une fois au démarrage de l'app).
 Arrêt propre à la fermeture de l'interpréteur (thread daemon).
 """
 from __future__ import annotations
+import logging
 
 import threading
 import time
@@ -19,7 +20,10 @@ from .store import (
     room_delete, game_delete,
 )
 
+
 # ── Timeouts (secondes) ────────────────────────────────────────────────────────
+
+logger = logging.getLogger(__name__)
 
 ROOM_TTL: int = 10*60   # 10 minutes
 GAME_TTL: int = 5*60*60   # 5 hours
@@ -42,7 +46,7 @@ def _cleanup_once() -> None:
         if (now - room["updated_at"]).total_seconds() > ROOM_TTL
     ]
     for room_id in stale_rooms:
-        print(f"[cleanup] Salle expirée supprimée : {room_id}")
+        logger.info(f"[cleanup] Salle expirée supprimée : {room_id}")
         room_delete(room_id)
 
     # — Parties en cours —
@@ -52,18 +56,18 @@ def _cleanup_once() -> None:
         if (now - game.updated_at).total_seconds() > GAME_TTL
     ]
     for game_id in stale_games:
-        print(f"[cleanup] Partie expirée supprimée : {game_id}")
+        logger.info(f"[cleanup] Partie expirée supprimée : {game_id}")
         game_delete(game_id)
 
 
 def _worker() -> None:
     while True:
         time.sleep(CHECK_INTERVAL)
-        print("[CLEANER - INFO] check all session for a clean")
+        logger.info("[CLEANER - INFO] check all session for a clean")
         try:
             _cleanup_once()
         except Exception as exc:          # ne jamais crasher le thread
-            print(f"[cleanup] Erreur inattendue : {exc}")
+            logger.error(f"[cleanup] Erreur inattendue : {exc}")
 
 
 _started = False
@@ -82,4 +86,4 @@ def start_cleanup_worker() -> None:
         t = threading.Thread(target=_worker, name="cleanup-worker", daemon=True)
         t.start()
         _started = True
-        print(f"[cleanup] Worker démarré (room TTL={ROOM_TTL}s, game TTL={GAME_TTL}s)")
+        logger.info(f"[cleanup] Worker démarré (room TTL={ROOM_TTL}s, game TTL={GAME_TTL}s)")

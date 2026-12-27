@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Outfit:wght@300;400;500;600&display=swap');
+/* Polices : voir css/fonts.css (polices locales) */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -885,3 +885,7 @@ main {
 
 /* Section vide après filtrage */
 .catalog-section.search-empty .catalog-section-title { display: none; }
+
+/* ── THEME SWITCHER dans la nav ── */
+nav theme-switcher { display: flex; align-items: center; }
+nav .theme-switcher { position: static; transform: none; }

@@ -9,6 +9,7 @@ Responsabilités :
 Aucune dépendance Flask ici.
 """
 from __future__ import annotations
+import logging
 
 import json
 import random
@@ -32,8 +33,11 @@ from .hub import get_room, mark_playing
 from .store import game_save, game_get, game_delete
 from .core.cards.LoaderCard import build_card
 
+
 # ── Registre des interfaces de bots : bot_type -> factory UserIO ───────────────
 # Point d'extension : ajouter une entrée ici pour un nouveau type de bot.
+logger = logging.getLogger(__name__)
+
 BOT_INTERFACES: dict[str, Callable[[], UserIO]] = {
     "random": BotIO,
     "learning_easy": lambda: LearningBotIO(epsilon=0.30, bot_type="learning_easy"),
@@ -126,7 +130,7 @@ def _build_cards(preset: dict) -> tuple[list[Card], list[PlayerRole]]:
                     skipped.append(card_id)
 
     if skipped:
-        print(f"[card_registry] card_id inconnus ignorés : {skipped}")
+        logger.warning(f"[card_registry] card_id inconnus ignorés : {skipped}")
 
     random.shuffle(cards)
     return cards, availables_roles
@@ -166,7 +170,7 @@ def start_game(game_id: str, host_pseudo: str) -> tuple[Game | None, str | None]
                 bot_type = DEFAULT_BOT_TYPE
             io_factory = BOT_INTERFACES.get(bot_type)
             if io_factory is None:
-                print(
+                logger.warning(
                     f"[bots] bot_type inconnu « {bot_type} » pour {entry.get('name')} : "
                     f"repli sur {DEFAULT_BOT_TYPE}"
                 )

@@ -1,8 +1,12 @@
+import logging
 from backend.core.PlayerCardGroup import PlayedCardGroup
 
 from .SpecialCard import SpecialCard
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ....userIo.interface import UserIO
     from ...Game import Game
     from ...Player import Player
@@ -30,7 +34,7 @@ class Anniversaire(SpecialCard):
                     player_interface = player.get_interface()
                     selected_card: "Card | None" = player_interface.ask_card(prompt=f"Selection du salaire a donner à {current_player.name}", cards=available_cards, kind=IOType.CARD_PICKER)
                     if not selected_card:
-                        print("Aucunes cartes n'a été selectionnée")
+                        logger.info("Aucunes cartes n'a été selectionnée")
                         return False
                     # Ajoute la carte donnée au joueur courrant
                     player.remove_card(selected_card, game)

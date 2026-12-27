@@ -219,7 +219,7 @@ _REGISTRY: dict[str, callable] = { # type: ignore
     "malefice__maxus_miserablis": lambda: MaxusMiserablis(_uid(), "img/hardship_cards/malefis/maxus_miserablis.png", Extention.FANTASTIQUE),
     "malefice__mano_negra": lambda: ManoNegra(_uid(), "img/hardship_cards/malefis/mano_negra.png", Extention.FANTASTIQUE),
     "malefice__desenchantement": lambda: Desenchantement(_uid(), "img/hardship_cards/malefis/desenchantement.png", Extention.FANTASTIQUE),
-    "malefice__cas_burnas": lambda: CasBurnas(_uid(), "img/hardship_cards/malefis/cas_burnas.png", Extention.FANTASTIQUE),
+    "malefice__cas_burnas": lambda: CasBurnas(_uid(), "img/hardship_cards/malefis/casburnas.png", Extention.FANTASTIQUE),
     "malefice__bis_repetitas": lambda: BisRepetitas(_uid(), "img/hardship_cards/malefis/bis_repetitas.png", Extention.FANTASTIQUE),
     "malefice__aveuglement": lambda: Aveuglement(_uid(), "img/hardship_cards/malefis/aveuglement.png", Extention.FANTASTIQUE),
 
@@ -463,17 +463,6 @@ _REGISTRY: dict[str, callable] = { # type: ignore
 
 
 
-def build_card(card_id: str) -> Card | None:
-    """
-    Instancie la carte correspondant à card_id.
-    Retourne None si card_id est inconnu (carte pas encore implémentée).
-    """
-    factory = _REGISTRY.get(card_id)
-    if factory is None:
-        return None
-    return factory()
-
-
 # ── Correspondance id catalogue → clé du registre ─────────────────────────────
 # Quelques ids du catalogue diffèrent de leur clé dans _REGISTRY.
 _CATALOG_ID_ALIASES: dict[str, str] = {
@@ -489,6 +478,44 @@ _CATALOG_ID_ALIASES: dict[str, str] = {
     "roles_chasseur": "roles__chasseur",
     "girl_power": "gril_power",
 }
+
+
+def _resolve_registry_id(card_id: str) -> str:
+    """Résout un id catalogue ou registre vers la clé de _REGISTRY.
+
+    L'id est retourné tel quel s'il n'est pas aliasé (y compris s'il est
+    inconnu). Les alias fonctionnent dans les deux sens : un id catalogue
+    comme « roles_ange » pointe vers « roles__ange », et inversement.
+    """
+    if not isinstance(card_id, str):
+        return card_id
+    if card_id in _REGISTRY:
+        return card_id
+    alias = _CATALOG_ID_ALIASES.get(card_id)
+    if alias is not None:
+        return alias
+    for catalog_id, registry_id in _CATALOG_ID_ALIASES.items():
+        if registry_id == card_id:
+            return catalog_id
+    return card_id
+
+
+def is_known_card_id(card_id: str) -> bool:
+    """Indique si card_id (id catalogue ou clé registre) correspond à une carte."""
+    return isinstance(card_id, str) and _resolve_registry_id(card_id) in _REGISTRY
+
+
+def build_card(card_id: str) -> Card | None:
+    """
+    Instancie la carte correspondant à card_id.
+    Accepte les ids du catalogue comme les clés du registre (alias résolus).
+    Retourne None si card_id est inconnu (carte pas encore implémentée).
+    """
+    factory = _REGISTRY.get(_resolve_registry_id(card_id))
+    if factory is None:
+        return None
+    return factory()
+
 
 _STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
 
@@ -509,10 +536,9 @@ def _build_catalog_image_map() -> dict[str, str]:
     try:
         for entry in CATALOG:
             card_id = entry["id"]
-            registry_id = _CATALOG_ID_ALIASES.get(card_id, card_id)
-            if registry_id not in _REGISTRY:
+            if not is_known_card_id(card_id):
                 continue
-            card = build_card(registry_id)
+            card = build_card(card_id)
             if card is None:
                 continue
             # Les rôles exposent img_path (PlayerRole), les cartes image_path.

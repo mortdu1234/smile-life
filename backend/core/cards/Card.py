@@ -1,5 +1,9 @@
+import logging
 from typing import TYPE_CHECKING
 from backend.core.Power import Power
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from backend.core.Player import Player
@@ -61,7 +65,7 @@ class Card:
             current_player.remove_card_from_hand(self)
             current_player.add_card_to_played(self)
         else:
-            print("[ERROR] : il y a une erreur lors du pouvoir")
+            logger.error("[ERROR] : il y a une erreur lors du pouvoir")
 
     # ------------------------------------------------------------------ #
     #  Méthodes à redéfinir                                              #

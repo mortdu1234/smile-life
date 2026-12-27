@@ -10,8 +10,7 @@
     window.BASE_URL = "{{ BASE_URL }}";
   </script>
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/light-mode/board.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/light-mode/theme-switcher.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/card-animation.css') }}">
@@ -364,6 +363,15 @@
     <div id="card-animation-layer" aria-hidden="true"></div>
   </div>
 
+  <!-- OVERLAY DE RÉSULTAT (fin de partie) -->
+  <div id="result-overlay" class="result-overlay hidden" aria-hidden="true">
+    <div class="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="result-title" id="result-title">🏁 Partie terminée</div>
+      <div class="result-subtitle" id="result-subtitle"></div>
+      <div class="result-ranking" id="result-ranking"></div>
+    </div>
+  </div>
+
   <!-- OVERLAY I/O -->
   <div id="io-overlay" class="hidden">
     <div id="io-modal">
@@ -385,14 +393,14 @@
 
   {% block scripts %}
   <script src="{{ url_for('static', filename='js/protected-cards.js') }}"></script>
-  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="{{ BASE_URL }}/static/vendor/socket.io.min.js"></script>
   <script type="module" src="{{ url_for('static', filename='js/IO/io-core.js') }}"></script>
   <script>
     // Variables Jinja exposées sur window — doit rester inline
     window.GAME_ID = GAME_ID;
     window.IS_MY_TURN = IS_MY_TURN;
     window.PSEUDO = "{{ pseudo }}";
-    
+    window.PLAYER_NAME = {{ pseudo|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/board.js') }}"></script>
   <script src="{{ url_for('static', filename='js/card-play-animation.js') }}"></script>

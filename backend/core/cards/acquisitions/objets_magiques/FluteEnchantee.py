@@ -1,10 +1,14 @@
+import logging
 from .ObjetMagique import ObjetMagique
 from typing import TYPE_CHECKING
 from ....Power import Power
 from ....PlayerCardGroup import PlayedCardGroup as groupe
 from .....userIo.interface import IOType
 import random
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.Game import Game
     from backend.core.Player import Player
 
@@ -49,7 +53,7 @@ class FluteEnchantee(ObjetMagique):
         cards = self.get_player_available_card(target_player)
         selected_card = random.choice(cards)
 
-        print(f"[DEBUG] la carte selectionnée est {selected_card}")
+        logger.debug(f"[DEBUG] la carte selectionnée est {selected_card}")
         # getion du vol de carte
         current_player.add_card_to_played(selected_card)
         target_player.remove_card(selected_card, game)

@@ -1,5 +1,9 @@
+import logging
 from typing import TYPE_CHECKING
 from ...Power import Power
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ...Game import Game
@@ -55,16 +59,16 @@ class Acquisition(Card):
         while True:
             selected_salaries: list[CanBeUseOnAcquisition] = interface.ask_salaries(self, available_salaries, cost)
             if any(card.makes_acquisition_free() for card in selected_salaries):
-                print("Une carte sélectionnée (ex: Amulette) rend l'acquisition gratuite")
+                logger.info("Une carte sélectionnée (ex: Amulette) rend l'acquisition gratuite")
                 break
             if not must_pay_exact:
-                print("Le joueur n'as pas la necessité de payer le prix exacte")
+                logger.info("Le joueur n'as pas la necessité de payer le prix exacte")
                 break
             selected_sum = sum(card.get_value() for card in selected_salaries)
             if selected_sum == cost:
-                print("Le joueur dois payer le prix exacte")
+                logger.info("Le joueur dois payer le prix exacte")
                 break
-            print(f"[ERROR] Power.SALRAPAS : le joueur doit payer exactement {cost}, mais a sélectionné un total de {selected_sum}")
+            logger.error(f"[ERROR] Power.SALRAPAS : le joueur doit payer exactement {cost}, mais a sélectionné un total de {selected_sum}")
 
         # gestion de la dépense des salaires
         for card in selected_salaries:
@@ -73,7 +77,7 @@ class Acquisition(Card):
             success = card.on_use_card(game, current_player)
                             
             if not success:
-                print("[ERROR] déplace de carte échouée")
+                logger.error("[ERROR] déplace de carte échouée")
                 return False
         return super().apply_card_effect(game, current_player)
 

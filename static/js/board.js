@@ -72,12 +72,70 @@ function renderHistory(entries) {
   });
 }
 
+// ── Écran de résultat (partie terminée) ──────────────────────────────────
+function renderResultOverlay(state) {
+  const overlay = document.getElementById('result-overlay');
+  if (!overlay) return;
+  if (!state || !state.finished) {
+    overlay.classList.add('hidden');
+    overlay.setAttribute('aria-hidden', 'true');
+    return;
+  }
+
+  const ranking = Array.isArray(state.ranking) ? state.ranking : [];
+  const winners = Array.isArray(state.winners) ? state.winners : [];
+
+  const subtitle = document.getElementById('result-subtitle');
+  if (subtitle) {
+    if (winners.length > 1) {
+      subtitle.textContent = `🤝 Égalité : ${winners.join(' et ')}`;
+    } else if (winners.length === 1) {
+      subtitle.textContent = `🏆 Vainqueur : ${winners[0]}`;
+    } else {
+      subtitle.textContent = '';
+    }
+  }
+
+  const list = document.getElementById('result-ranking');
+  if (list) {
+    list.innerHTML = '';
+    ranking.forEach((entry, index) => {
+      const row = document.createElement('div');
+      row.className = 'result-row' + (winners.includes(entry.name) ? ' winner' : '');
+
+      const rank = document.createElement('span');
+      rank.className = 'result-rank';
+      rank.textContent = `#${index + 1}`;
+
+      const name = document.createElement('span');
+      name.className = 'result-name';
+      name.textContent = entry.name ?? '?';
+      if (entry.is_bot) {
+        const bot = document.createElement('span');
+        bot.className = 'result-bot';
+        bot.textContent = ' 🤖' + (entry.bot_type ? ` (${entry.bot_type})` : '');
+        name.appendChild(bot);
+      }
+
+      const smiles = document.createElement('span');
+      smiles.className = 'result-smiles';
+      smiles.textContent = `${entry.smiles ?? 0} 😊`;
+
+      row.append(rank, name, smiles);
+      list.appendChild(row);
+    });
+  }
+
+  overlay.classList.remove('hidden');
+  overlay.setAttribute('aria-hidden', 'false');
+}
+
 // ── Piocher ──────────────────────────────────────────────────────────────
 async function drawCard() {
   if (!window.IS_MY_TURN) return;
   const res = await fetch(`${window.BASE_URL}/game/${window.GAME_ID}/draw`, { method: 'POST' });
   const data = await res.json();
-  if (!data.ok) { alert(data.error); return; }
+  if (!data.ok) { if (data.state) updateBoard(data.state); alert(data.error); return; }
   if (data.state) updateBoard(data.state);
 }
 
@@ -154,18 +212,26 @@ window.updateBoard = function(state) {
   })));
   if (!state) return;
 
+  const finished = !!state.finished;
+  renderResultOverlay(state);
+
   // Capture des rectangles sources avant reconstruction (animations de cartes)
   if (window.CardPlayAnimation && typeof window.CardPlayAnimation.beforeUpdate === 'function') {
     window.CardPlayAnimation.beforeUpdate(state);
   }
 
   // Indicateur de tour (nav)
-  const isMyTurn = !window.IS_OBSERVER && state.current_player?.name === window.PSEUDO;
+  const isMyTurn = !finished && !window.IS_OBSERVER && state.current_player?.name === window.PSEUDO;
   window.IS_MY_TURN = isMyTurn;
   const navTurn = document.getElementById("nav-turn");
   if (navTurn) {
-    navTurn.className = "nav-turn " + (isMyTurn ? "my-turn" : "other-turn");
-    navTurn.textContent = isMyTurn ? "✦ Votre tour" : ("Tour de " + (state.current_player?.name ?? "…"));
+    if (finished) {
+      navTurn.className = "nav-turn other-turn";
+      navTurn.textContent = "🏁 Partie terminée";
+    } else {
+      navTurn.className = "nav-turn " + (isMyTurn ? "my-turn" : "other-turn");
+      navTurn.textContent = isMyTurn ? "✦ Votre tour" : ("Tour de " + (state.current_player?.name ?? "…"));
+    }
   }
 
   // Historique
@@ -290,7 +356,11 @@ window.updateBoard = function(state) {
   const statusBadge = document.querySelector(".status-badge");
   const turnInfo = document.querySelector(".turn-info");
   if (statusBadge && turnInfo) {
-    if (isMyTurn) {
+    if (finished) {
+      statusBadge.className = "status-badge waiting";
+      statusBadge.textContent = "🏁 Partie terminée";
+      turnInfo.innerHTML = "Consultez le résultat";
+    } else if (isMyTurn) {
       statusBadge.className = "status-badge active";
       statusBadge.textContent = "✦ Piochez ou agissez";
       turnInfo.innerHTML = "C'est <strong>votre tour</strong>";

@@ -1,3 +1,4 @@
+import logging
 from typing import TYPE_CHECKING
 
 from backend.core.cards.acquisitions.Acquisition import Acquisition
@@ -7,7 +8,10 @@ from ..PlayerCardGroup import PlayedCardGroup as groupe
 from backend.core.cards.CardAttributes import CanBeUseOnAcquisition, Extention
 from .PlayerRole import PlayerRole
 from ..Power import Power
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ..Game import Game
     from ..Player import Player
     from ..cards.Card import Card
@@ -85,7 +89,7 @@ class Demon(PlayerRole):
                 selected_sum = sum(card.get_value() for card in selected_salaries)
                 if selected_sum == cost:
                     break
-                print(f"[ERROR] Demon : le joueur doit payer exactement {cost}, mais a sélectionné un total de {selected_sum}")
+                logger.error(f"[ERROR] Demon : le joueur doit payer exactement {cost}, mais a sélectionné un total de {selected_sum}")
 
             for card in selected_salaries:
                assert isinstance(card, Card)
@@ -93,7 +97,7 @@ class Demon(PlayerRole):
                success = card.on_use_card(game, owner)
                                
                if not success:
-                   print("[ERROR] déplace de carte échouée")
+                   logger.error("[ERROR] déplace de carte échouée")
                    return 
 
             # poser la carte acheter

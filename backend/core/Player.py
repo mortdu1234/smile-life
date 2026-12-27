@@ -1,7 +1,11 @@
 """représente un joueur dans la partie"""
+import logging
 from typing import TYPE_CHECKING
 
 
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from backend.core.roles.PlayerRole import PlayerRole
@@ -179,7 +183,7 @@ class Player:
                 card.discard_card(game, self)
                 self.groupe[group].remove(card)
             except ValueError:
-                print(f"Erreur, player:{self.name} \nretirer carte:{card.id} de type {card.__class__}\ngroupe:{group} contient : {[carte.__class__ for carte in self.groupe[group]]}")
+                logger.error(f"Erreur, player:{self.name} \nretirer carte:{card.id} de type {card.__class__}\ngroupe:{group} contient : {[carte.__class__ for carte in self.groupe[group]]}")
         if isinstance(card, JobCard):
             self.job = None
 
@@ -188,7 +192,7 @@ class Player:
         try:
             self.groupe[groupFrom].remove(card)
             self.groupe[groupTo].append(card)
-            print(f"[INFO] déplacement de la carte {card.get_name()} du groupe {groupFrom} vers {groupTo}")
+            logger.info(f"[INFO] déplacement de la carte {card.get_name()} du groupe {groupFrom} vers {groupTo}")
             return True
         except ValueError:
             return False
@@ -246,7 +250,7 @@ class Player:
         try:
             self.power.remove(power)
         except ValueError:        
-            print("[ERROR] Le pouvoir demander est nul part")
+            logger.error("[ERROR] Le pouvoir demander est nul part")
 
     def remove_power(self, power: Power):
         """retire un pouvoir dans la liste"""
@@ -257,7 +261,7 @@ class Player:
                 try:
                     self.job.jobPower.remove(power)
                 except ValueError:
-                    print("[ERROR] Le pouvoir demander est nul part")
+                    logger.error("[ERROR] Le pouvoir demander est nul part")
 
     def get_last_flirt(self) -> Flirt | None:
         """retourne le dernier flirt posé"""

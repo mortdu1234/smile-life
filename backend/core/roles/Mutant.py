@@ -1,10 +1,14 @@
+import logging
 from typing import TYPE_CHECKING
 
 from backend.userIo.interface import IOType
 
 from .PlayerRole import PlayerRole
 from ..Power import Power
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ..Game import Game
     from ..Player import Player
     from backend.core.cards.CardAttributes import Extention
@@ -20,7 +24,7 @@ class Mutant(PlayerRole):
         return super().can_be_attribute(game)
 
     def do_receive_action(self, game: "Game", owner: "Player"):
-        print("[DEBUG] selection role power")
+        logger.debug("[DEBUG] selection role power")
         self.apply_instant_power(game, owner)
         
     def can_use_instant_power(self, game: "Game", owner: "Player") -> "tuple[bool, str]":
@@ -46,7 +50,7 @@ class Mutant(PlayerRole):
 
     def apply_instant_power(self, game: "Game", owner: "Player"):
         """applique le pouvoir instantannée du role"""
-        print("DEBUG : apply instant power")
+        logger.debug("DEBUG : apply instant power")
         interface = owner.get_interface()
         available_roles = self.get_available_roles(game, owner)
         selected_role = interface.ask_role(

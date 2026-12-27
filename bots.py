@@ -44,27 +44,6 @@ def build_deck() -> tuple[list, list]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Contournement d'un bug préexistant (hors périmètre de bots.py)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _apply_vengeance_workaround() -> None:
-    """Rend le nom `Hardship` visible dans Vengeance.py sans modifier ce fichier.
-
-    Bug préexistant : Vengeance.select_harship utilise `Hardship` alors que
-    l'import est placé sous TYPE_CHECKING. On expose le symbole au module au
-    runtime pour que la simulation puisse continuer, en le signalant.
-    """
-    import importlib
-    from backend.core.cards.hardships.HardshipCard import Hardship
-
-    module = importlib.import_module("backend.core.cards.specials.Vengeance")
-    if not hasattr(module, "Hardship"):
-        module.Hardship = Hardship
-        print("[ATTENTION] Bug préexistant Vengeance (Hardship non importé) : "
-              "contourné au runtime dans la simulation uniquement.")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 #  Détection de blocage
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -206,8 +185,6 @@ def simulate(
 
     bot1 = BotPlayer("Bot-Alpha", 0, interface1, bot_type=bot_type1)
     bot2 = BotPlayer("Bot-Beta",  1, interface2, bot_type=bot_type2)
-
-    _apply_vengeance_workaround()
 
     # Deck + rôles
     deck, availables_roles = build_deck()

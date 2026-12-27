@@ -1,3 +1,4 @@
+import logging
 from backend.core.Game import Game
 from backend.core.Player import Player
 from backend.userIo.interface import UserIO
@@ -5,7 +6,10 @@ from backend.userIo.interface import UserIO
 from .SpecialCard import SpecialCard
 from ....userIo.interface import IOType
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ..professionnals.SalaryCard import SalaryCard
     from ....userIo.interface import UserIO
     from ...Game import Game
@@ -77,21 +81,21 @@ class Casino(SpecialCard):
             interface = current_player.get_interface()
             card: "Card | None" = interface.ask_card(prompt=f"Selection de la mise au casino", cards=cards_available, kind=IOType.CARD_PICKER)
             if not card or not isinstance(card, SalaryCard):
-                print("[ERROR] aucune carte n'as été selectionnées")
+                logger.error("[ERROR] aucune carte n'as été selectionnées")
                 return False
             self.bet(card, current_player)
             game.take_card_from_deck_to_player_hand(current_player)
         return True
 
     def play_card(self, game: Game, current_player: Player) -> None:
-        print("[INFO] Un joueur pose le casino")
+        logger.info("[INFO] Un joueur pose le casino")
         success = self.apply_card_effect(game, current_player)
         if not success:
-            print("[ERROR] Le casino n'as pas réussi a etre posé")
+            logger.error("[ERROR] Le casino n'as pas réussi a etre posé")
             return
         game.add_card_to_center(self)
         current_player.remove_card_from_hand(self)
-        print("[INFO] Le casino est posé")
+        logger.info("[INFO] Le casino est posé")
         return
 
     def get_card_rule(self) -> str:

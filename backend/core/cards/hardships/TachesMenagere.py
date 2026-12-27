@@ -1,10 +1,14 @@
+import logging
 from backend.core.Game import Game
 from backend.core.Player import Player
 
 from .HardshipCard import Hardship
 from ...PlayerCardGroup import PlayedCardGroup as groupe
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.Game import Game
     from backend.core.Player import Player
 
@@ -21,7 +25,7 @@ class TachesMenagere(Hardship):
             if isinstance(card, House):
                 smiles += card.get_smiles(target)
         target.add_skip_turn(smiles)
-        print("[DEBUG] taches ménagère : ", smiles, " tours à skip")
+        logger.debug("[DEBUG] taches ménagère : %s tours à skip", smiles)
 
         return super().hardship_effect(game, target)
     

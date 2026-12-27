@@ -9,6 +9,7 @@ Certains effets (Ephemerides, pouvoirs) peuvent modifier ce déroulement :
 - Power.AVEUGLEMENT inverse l'ordre du tour du joueur qui le possède : il POSE une
   carte avant de PIOCHER (voir la section "Gestion des tours" plus bas).
 """
+import logging
 from datetime import datetime
 from enum import Enum
 import functools
@@ -24,7 +25,10 @@ from ..userIo.botIO import BotIO
 from .Power import Power
 
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from .cards.specials.Casino import Casino
     from .roles.PlayerRole import PlayerRole
 
@@ -144,7 +148,7 @@ class Game:
 
     def first_round(self):
         """effectue un premier tour de table afin d'effectuer les actions d'initialisation de la partie"""
-        print("[DEBUG] first round")
+        logger.debug("[DEBUG] first round")
         # vérification validations des roles
         for player in self.players:
             role = player.get_role()
@@ -171,7 +175,7 @@ class Game:
         random.shuffle(availables_roles)
         for idx, player in enumerate(self.players):
             player.set_role(availables_roles[idx])
-            print(f"[DEBUG] role attribué : {availables_roles[idx]}")
+            logger.debug(f"[DEBUG] role attribué : {availables_roles[idx]}")
 
 
 
@@ -192,6 +196,9 @@ class Game:
         self.river_deck = []
         self.cards_removed = []
         self.ephemeride = None
+        self.finished = False
+        self.ranking: list[dict] = []
+        self.winners: list[str] = []
 
         # attribution des roles
         self._attribute_roles(availables_roles)
@@ -241,6 +248,9 @@ class Game:
             'game_mode': self.game_mode.value,
             'river_deck': [c.to_dict() for c in self.river_deck],
             'turn_state': self.turn_state.value,
+            'finished': self.finished,
+            'winners': list(self.winners),
+            'ranking': [dict(entry) for entry in self.ranking],
         }
         last_discard = self.get_last_discard()
         if last_discard:
@@ -254,18 +264,20 @@ class Game:
                 self.river_deck.append(self._draw_card_from_deck())
             self.game_mode = new
         else:
-            print("change mode to classic")
+            logger.info("change mode to classic")
             for card in self.river_deck:
                 self.add_card_to_discard(card)
             self.river_deck = []
-            print(self.river_deck)
+            logger.info(self.river_deck)
 
 
     def take_card_from_deck_to_player_hand(self, current_player: Player):
         result = False
         while not result:
             card = self.take_card_from_deck()
-            assert card is not None, "La pioche est vide"
+            if card is None:
+                logger.warning(f"[ATTENTION] pioche vide pendant la distribution de cartes à {current_player.name}")
+                return
             result = current_player.add_card_to_hand(card)
             if not result:
                 self.add_to_history(f"Le joueur {self.get_current_player().name} a pioché l'ephemeride {card.get_name()}")
@@ -292,7 +304,30 @@ class Game:
                 return card
         return None 
     def end_game(self):
-        pass
+        """Termine la partie : calcule le classement aux smiles et les gagnants.
+
+        Idempotent : un second appel ne modifie ni le classement ni l'historique.
+        """
+        if self.finished:
+            return
+        ranking = []
+        for player in self.players:
+            ranking.append({
+                "name": player.name,
+                "smiles": player.get_smiles(),
+                "is_bot": bool(getattr(player, "is_bot", False)),
+                "bot_type": getattr(player, "bot_type", None) if getattr(player, "is_bot", False) else None,
+            })
+        ranking.sort(key=lambda entry: (-entry["smiles"], entry["name"]))
+        self.ranking = ranking
+        if ranking:
+            best_score = ranking[0]["smiles"]
+            self.winners = [entry["name"] for entry in ranking if entry["smiles"] == best_score]
+        else:
+            self.winners = []
+        self.finished = True
+        self.add_to_history("Partie terminée : pioche vide")
+        logger.info(f"[INFO] Partie {self.id} terminée — gagnant(s) : {', '.join(self.winners) or 'aucun'}")
 
     # ------------------------------------------------------------------ #
     #  Gestion des tours                                                  #
@@ -329,29 +364,28 @@ class Game:
         """Termine le tour du joueur courant et passe au tour du joueur suivant."""
         value = self.game_state.get(GameStateKey.CHANCE, 0)
         if value > 0:
-            print(f"[INFO] le joueur ({self.get_current_player().name}) possède la chance et rejoue")
+            logger.info(f"[INFO] le joueur ({self.get_current_player().name}) possède la chance et rejoue")
             self.game_state[GameStateKey.CHANCE] = value - 1        
             self.turn_state = TurnState.POSE
             return
 
         value = self.game_state.get(GameStateKey.ARC_EN_CIEL, 0)
         if value > 1:
-            print(f"[INFO] le joueur ({self.get_current_player().name}) possède l'effet arc_en_ciel et l'utilise")
+            logger.info(f"[INFO] le joueur ({self.get_current_player().name}) possède l'effet arc_en_ciel et l'utilise")
             self.game_state[GameStateKey.ARC_EN_CIEL] = value - 1        
             self.turn_state = TurnState.POSE
             return
         if value == 1:
-            print(f"[INFO] le joueur ({self.get_current_player().name}) fini l'arc en ciel et repioche", end=" ")
             current_player = self.get_current_player()
             nb_cards_to_add = current_player.get_max_hand_card() - len(current_player.get_hand())
-            print(f"{nb_cards_to_add} cartes.")
+            logger.info(f"[INFO] le joueur ({current_player.name}) fini l'arc en ciel et repioche {nb_cards_to_add} cartes.")
             for _ in range(nb_cards_to_add):
                 self.take_card_from_deck_to_player_hand(current_player)
 
 
         value = self.game_state.get(GameStateKey.NB_CARDS_DISCARD, 0) 
         if value > 0:
-            print(f"[INFO] le joueur ({self.get_current_player().name}) a défausser {value} cartes, donc il repioche")
+            logger.info(f"[INFO] le joueur ({self.get_current_player().name}) a défausser {value} cartes, donc il repioche")
             for _ in range(value-1):
                 current_player = self.get_current_player()
                 self.take_card_from_deck_to_player_hand(current_player)
@@ -359,26 +393,26 @@ class Game:
 
         value = self.game_state.get(GameStateKey.NB_CARDS_PLACED, 0) 
         if value > 0:
-            print(f"[INFO] le joueur ({self.get_current_player().name}) a posé {value} cartes, donc il repioche")
+            logger.info(f"[INFO] le joueur ({self.get_current_player().name}) a posé {value} cartes, donc il repioche")
             for _ in range(value-1):
                 current_player = self.get_current_player()
                 self.take_card_from_deck_to_player_hand(current_player)
             self.game_state[GameStateKey.NB_CARDS_PLACED] = 0
                                 
-        print("[INFO] "+"="*60)
-        print("[INFO] "+f" FIN du tour du joueur {self.get_current_player().name}")
-        print("[INFO] "+"="*60)
-        print("[DEBUG] "+f"info du joueur qui viens de finir son tour \n\tpower:{self.get_current_player().get_power()}")
+        logger.info("[INFO] "+"="*60)
+        logger.info("[INFO] "+f" FIN du tour du joueur {self.get_current_player().name}")
+        logger.info("[INFO] "+"="*60)
+        logger.debug("[DEBUG] "+f"info du joueur qui viens de finir son tour \n\tpower:{self.get_current_player().get_power()}")
         self.player_turn = (self.player_turn + 1) % len(self.players)
 
-        print("[INFO] "+"="*60)
-        print("[INFO] "+f" DEBUT du tour du joueur {self.get_current_player().name}")
-        print("[INFO] "+"="*60)
-        print("[DEBUG] "+f"info du joueur qui viens de commencer son tour \n\tpower:{self.get_current_player().get_power()}")
+        logger.info("[INFO] "+"="*60)
+        logger.info("[INFO] "+f" DEBUT du tour du joueur {self.get_current_player().name}")
+        logger.info("[INFO] "+"="*60)
+        logger.debug("[DEBUG] "+f"info du joueur qui viens de commencer son tour \n\tpower:{self.get_current_player().get_power()}")
 
         new_current_player = self.get_current_player()
         if self._has_power_aveuglement(new_current_player):
-            print(f"[INFO] le joueur ({new_current_player.name}) possède Power.AVEUGLEMENT : son tour est inversé (pose avant pioche)")
+            logger.info(f"[INFO] le joueur ({new_current_player.name}) possède Power.AVEUGLEMENT : son tour est inversé (pose avant pioche)")
             self.turn_state = TurnState.POSE
         else:
             self.turn_state = TurnState.PIOCHE
@@ -443,7 +477,7 @@ class Game:
     @validate_phase(TurnState.POSE)
     def stop_arc_en_ciel(self, player_id: int) -> tuple[bool, str]:
         """Permet d'arreter un Arc En Ciel en cour"""
-        print("[INFO] action du joueur : stop arc en ciel")
+        logger.info("[INFO] action du joueur : stop arc en ciel")
         if self.game_state.get(GameStateKey.ARC_EN_CIEL, 0) <= 1:
             return False, "Il n'y a pas d'arc en ciel en cour"
         self.game_state[GameStateKey.ARC_EN_CIEL] = 1
@@ -457,10 +491,10 @@ class Game:
         """Le joueur courrant passe son tour
         pre: uniquement si le joueur courrant a des tours a passer
         """
-        print("[INFO] action du joueur : passer un tour")
+        logger.info("[INFO] action du joueur : passer un tour")
         player = self.get_current_player()
         if player.skip_turn <= 0:
-            print("[ERROR] skip un tour alors que le joueur n'as pas de tours a skip")
+            logger.error("[ERROR] skip un tour alors que le joueur n'as pas de tours a skip")
             return False, ""
         
         player.skip_turn -= 1
@@ -473,15 +507,16 @@ class Game:
     @validate_phase(TurnState.PIOCHE)
     def draw_card_from_deck(self, player_id: int) -> tuple[bool, str]:
         """pioche une carte depuis la pioche"""
-        print("[INFO] action du joueur : piocher une carte")
+        logger.info("[INFO] action du joueur : piocher une carte")
         player = self.get_current_player()
         if player.skip_turn > 0:
-            print("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
+            logger.error("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
             return False, ""
 
         if not self.deck:
-            print("[ERROR] pioche vide")
-            return False, ""
+            logger.info("[INFO] pioche vide : fin de la partie")
+            self.end_game()
+            return False, "Pioche vide : la partie est terminée."
         card: Card = self._draw_card_from_deck()
         if isinstance(card, Ephemeride):
             player.add_card_to_hand(card)
@@ -508,14 +543,14 @@ class Game:
     @validate_phase(TurnState.PIOCHE)
     def draw_card_from_river(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """pioche une carte depuis la rivière"""
-        print("[INFO] action du joueur : piocher une carte depuis la riviere")
+        logger.info("[INFO] action du joueur : piocher une carte depuis la riviere")
         player = self.get_current_player()
         if player.skip_turn > 0:
-            print("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
+            logger.error("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
             return False, ""
 
         if not self.game_mode == GameModes.RIVER:
-            print("[ERROR] le mode de jeu n'est pas river")
+            logger.error("[ERROR] le mode de jeu n'est pas river")
             return False, "Le jeux n'est pas en mode rivière"
 
         # recherche de la carte dans la riviere
@@ -527,7 +562,7 @@ class Game:
                 self.river_deck[i] = self._draw_card_from_deck()
                 break
         if not card:
-            print("[ERROR] la carte n'est pas trouvée dans la rivière")
+            logger.error("[ERROR] la carte n'est pas trouvée dans la rivière")
             return False, "La carte n'est pas trouvée dans la rivière"
                 
         player.add_card_to_hand(card)
@@ -551,7 +586,7 @@ class Game:
         début de son tour (phase POSE), avec exactement le même comportement que
         pour un joueur sans le pouvoir.
         """
-        print("[INFO] action du joueur : poser la carte de la défausse")
+        logger.info("[INFO] action du joueur : poser la carte de la défausse")
         player = self.get_current_player()
 
         allowed_phases = (TurnState.PIOCHE,)
@@ -562,11 +597,11 @@ class Game:
             return False, f"Action impossible en phase '{self.turn_state}' (attendu : '{phases_str}')."
 
         if player.skip_turn > 0:
-            print("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
+            logger.error("[ERROR] essaye de piocher alors que je joueurs dois skip un tour")
             return False, ""
 
         if not self.deck:
-            print("[ERROR] défausse vide")
+            logger.error("[ERROR] défausse vide")
             return False, ""
 
         card = self.get_last_discard()
@@ -576,7 +611,7 @@ class Game:
         success, reason = card.can_be_played(player, self)
         if not success:
             return False, reason
-        print("[DEUBG] gestion de la pose de la carte")
+        logger.debug("[DEUBG] gestion de la pose de la carte")
         card = self.take_card_from_discard()
         if not card:
             return False, "pas de carte dans la défausse"
@@ -593,11 +628,11 @@ class Game:
     @validate_phase(TurnState.POSE, TurnState.IN_DISCARDING)
     def discard_card_from_hand(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """se défausse d'une carte en main vers la défausse"""
-        print("[INFO] action du joueur : défausser une carte de la main")
+        logger.info("[INFO] action du joueur : défausser une carte de la main")
         player = self.get_current_player()
         card = player.get_card_by_id_from_hand(card_id)
         if not card:
-            print("[ERROR] La carte n'est pas trouvée")
+            logger.error("[ERROR] La carte n'est pas trouvée")
             return False, ""
         player.remove_card_from_hand(card)
         self.discard.append(card)
@@ -619,7 +654,7 @@ class Game:
     @validate_phase(TurnState.POSE, TurnState.PIOCHE)
     def discard_job_card(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """démissionne volontairement d'un métier"""
-        print("[INFO] action du joueur : démissionner de son métier")
+        logger.info("[INFO] action du joueur : démissionner de son métier")
         player = self.get_current_player()
         card = player.find_card_by_id(card_id)
         if card:
@@ -640,7 +675,7 @@ class Game:
             else:
                 return False, "[ERROR] la carte n'est pas un métier"
         else:
-            print("[ERROR] La carte n'est pas trouvée")
+            logger.error("[ERROR] La carte n'est pas trouvée")
             return False, "[ERROR] La carte n'est pas trouvée"
 
 
@@ -648,7 +683,7 @@ class Game:
     @validate_phase(TurnState.PIOCHE, TurnState.POSE)
     def discard_wedding_card(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """supprime son marriage volontairement"""
-        print("[INFO] action du joueur : divorcer de son marriage")
+        logger.info("[INFO] action du joueur : divorcer de son marriage")
         player = self.get_current_player()
         card = player.find_card_by_id(card_id)
         if card:
@@ -674,7 +709,7 @@ class Game:
     @validate_phase(TurnState.POSE, TurnState.PIOCHE)
     def discard_adultery_card(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """supprime son adultaire volontairement"""
-        print("[INFO] action du joueur : défausser son adultère")
+        logger.info("[INFO] action du joueur : défausser son adultère")
         player = self.get_current_player()
         card = player.find_card_by_id(card_id)
         if card:
@@ -702,9 +737,9 @@ class Game:
         player = self.get_current_player()
         card = player.get_card_by_id_from_hand(card_id)
         if not card:
-            print("[ERROR] la carte n'est pas trouvée")
+            logger.error("[ERROR] la carte n'est pas trouvée")
             return False, ""
-        print(f"[INFO] action du joueur : poser la carte {card.get_name()}")
+        logger.info(f"[INFO] action du joueur : poser la carte {card.get_name()}")
         success, reason = card.can_be_played(player, self)
         if not success:
             return False, reason
@@ -745,7 +780,7 @@ class Game:
     @validate_phase(TurnState.POSE, TurnState.IN_PLACING, TurnState.PIOCHE)
     def bet_on_casino(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """pose une carte devant lui"""
-        print("[INFO] action du joueur : miser au casino une carte")
+        logger.info("[INFO] action du joueur : miser au casino une carte")
         from .cards.professionnals.SalaryCard import SalaryCard
         player = self.get_current_player()
         come_from_discard = False
@@ -757,7 +792,7 @@ class Game:
             assert card is not None, "la carte n'est pas trouvée"
             player.add_card_to_hand(card)
             come_from_discard = True
-            print("[DEBUG] la carte viens de la défausse")
+            logger.debug("[DEBUG] la carte viens de la défausse")
         assert card is not None, "la carte n'est pas trouvée"    
         assert isinstance(card, SalaryCard), "la carte n'est pas un salaire"
 
@@ -786,7 +821,7 @@ class Game:
     @validate_player
     @validate_phase(TurnState.PIOCHE)
     def use_role_power(self, player_id: int) ->tuple[bool, str]:
-        print("[INFO] action du joueur : utiliser le pouvoir du role")
+        logger.info("[INFO] action du joueur : utiliser le pouvoir du role")
         player = self.get_current_player()
         role = player.get_role()
         assert role is not None, "le joueur n'as pas de role"

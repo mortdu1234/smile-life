@@ -1,9 +1,13 @@
+import logging
 from .SpecialCard import SpecialCard
 
 from backend.core.PlayerCardGroup import PlayedCardGroup as groupe
 from backend.userIo.interface import IOType
 from typing import TYPE_CHECKING
 import random
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from backend.userIo.interface import UserIO
@@ -31,7 +35,7 @@ class Troc(SpecialCard):
         targetted_players: "list[Player]" = self._selection_cibles(game)
         target: "Player | None" = interface.ask_player("Selection d'une cible", targetted_players, IOType.PLAYER_PICKER)
         if not target:
-            print("[ERROR] aucune cible n'a été choisie")
+            logger.error("[ERROR] aucune cible n'a été choisie")
             return False
         else:
             self.target_player = target
@@ -60,8 +64,8 @@ class Troc(SpecialCard):
         # selection des cartes selectionnées
         current_choose = random.choice(current_hand)
         other_choose = random.choice(other_hand)
-        print(f"[INFO] selection de la carte {current_choose.id}/{current_choose.__class__} pour {current_player.name}")
-        print(f"[INFO] selection de la carte {other_choose.id}/{other_choose.__class__} pour {self.target_player.name}")
+        logger.info(f"[INFO] selection de la carte {current_choose.id}/{current_choose.__class__} pour {current_player.name}")
+        logger.info(f"[INFO] selection de la carte {other_choose.id}/{other_choose.__class__} pour {self.target_player.name}")
         current_hand.append(self)
         # supprimer les cartes des mains
         current_player.remove_card_from_hand(current_choose)

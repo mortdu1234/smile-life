@@ -1,8 +1,12 @@
+import logging
 from ...JobStatus import JobStatus
 from ...Power import Power
 from .JobCard import JobCard
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ....userIo.interface import UserIO
     from ...Game import Game
     from ...Player import Player
@@ -29,7 +33,7 @@ class Policier(JobCard):
                 from .Bandit import Bandit
                 from .Gourou import Gourou
                 if isinstance(job, (Gourou, Bandit)):
-                    print("Perte d'un métier a cause du policier")
+                    logger.info("Perte d'un métier a cause du policier")
                     player.remove_card(job, game)
                 
         return super().apply_card_effect(game, current_player)

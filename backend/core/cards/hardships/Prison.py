@@ -29,11 +29,10 @@ class Prison(Hardship):
             target.remove_card(job, game)
             
 
-        # retire 2 cartes aléatoire de la main du joueur
+        # retire jusqu'à 2 cartes aléatoires de la main du joueur
         nombre_de_carte_retiree = 2
-        player_hand = target.get_hand()
-        for _ in range(nombre_de_carte_retiree):
-            selected_card = random.choice(player_hand)
+        for _ in range(min(nombre_de_carte_retiree, len(target.get_hand()))):
+            selected_card = random.choice(target.get_hand())
             target.remove_card_from_hand(selected_card)
             game.add_card_to_discard(selected_card)
         for _ in range(nombre_de_carte_retiree):

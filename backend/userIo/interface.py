@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from ..core.roles.PlayerRole import PlayerRole
 
 class IOType(Enum):
-    HARDSHIP_TARGET = "hardship-target"
     SALARY_SELECTOR = "salary-selector"
     CARD_BROWSER    = "card-browser"
     SHOW_HAND       = "show-hand"

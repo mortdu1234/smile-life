@@ -1,3 +1,4 @@
+import logging
 from typing import TYPE_CHECKING
 
 from zope import interface
@@ -5,7 +6,10 @@ from zope import interface
 from backend.core.cards.ephemerides import Eclipse
 from .PlayerRole import PlayerRole
 from ..Power import Power
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ..Game import Game
     from ..Player import Player
     from backend.core.cards.CardAttributes import Extention
@@ -34,7 +38,7 @@ class Sirene(PlayerRole):
         interface = owner.get_interface()
         
         new_hands = interface.reorder_hands(all_players, all_hands)
-        print(f"debug nesw hands =====> {new_hands}")
+        logger.debug(f"debug nesw hands =====> {new_hands}")
         for idx, player in enumerate(game.players):
             player.hand = new_hands[idx]
         

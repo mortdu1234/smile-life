@@ -11,8 +11,14 @@ import random
 import string
 
 from .store import (
-    room_save, room_get, room_delete, rooms_open,
+    room_save, room_get, room_delete, rooms_open, game_get,
 )
+from .core.cards.LoaderCard import is_known_card_id
+
+
+# Plafond de sécurité : évite qu'un deck personnalisé géant épuise la mémoire
+# lors de l'instanciation des cartes (2000 cartes couvrent largement les presets).
+MAX_CUSTOM_DECK_CARDS = 2000
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -63,6 +69,15 @@ def join_room(game_id: str, pseudo: str) -> tuple[dict | None, str | None]:
     room = room_get(game_id)
     if not room:
         return None, "Partie introuvable."
+    # Partie déjà lancée : un joueur déjà inscrit peut reprendre sa place
+    # (idempotent, sans doublon ni room_save, tant que la partie vit dans ce
+    # processus). Un joueur inconnu est refusé.
+    if room["status"] != "finished" and (
+        room["status"] == "playing" or game_get(game_id) is not None
+    ):
+        if pseudo in room["players"]:
+            return room, None
+        return None, "Cette partie a déjà commencé."
     if room["status"] != "waiting":
         return None, "Cette partie a déjà commencé."
     if len(room["players"]) >= room["max_players"]:
@@ -117,6 +132,64 @@ def set_preset(game_id: str, pseudo: str, preset_id: str) -> tuple[dict | None, 
     return room, None
 
 
+def _validate_custom_deck(deck: object) -> tuple[dict[str, int] | None, str | None]:
+    """Valide et nettoie un deck personnalisé {card_id: quantité}.
+
+    - deck doit être un dictionnaire non vide ;
+    - chaque clé doit être un identifiant de carte connu (catalogue ou registre) ;
+    - chaque quantité doit être un entier (booléens refusés, flottants non
+      entiers refusés, chaînes non numériques refusées) ; les valeurs
+      numériques ≤ 0 sont ignorées comme dans le lobby ;
+    - le total ne doit pas dépasser MAX_CUSTOM_DECK_CARDS.
+    """
+    if not isinstance(deck, dict):
+        return None, "Le deck doit être un objet {carte: quantité}."
+    if not deck:
+        return None, "Le deck ne peut pas être vide."
+
+    clean: dict[str, int] = {}
+    unknown: list[str] = []
+    for raw_key, raw_count in deck.items():
+        if not isinstance(raw_key, str) or not is_known_card_id(raw_key):
+            unknown.append(str(raw_key))
+            continue
+
+        if isinstance(raw_count, bool):
+            return None, f"Quantité invalide pour « {raw_key} » : un entier positif est attendu."
+        if isinstance(raw_count, int):
+            count = raw_count
+        elif isinstance(raw_count, float):
+            if not raw_count.is_integer():
+                return None, f"Quantité invalide pour « {raw_key} » : un entier positif est attendu."
+            count = int(raw_count)
+        elif isinstance(raw_count, str):
+            try:
+                count = int(raw_count.strip())
+            except ValueError:
+                return None, f"Quantité invalide pour « {raw_key} » : un entier positif est attendu."
+        else:
+            return None, f"Quantité invalide pour « {raw_key} » : un entier positif est attendu."
+
+        if count <= 0:
+            continue
+        clean[raw_key] = count
+
+    if unknown:
+        shown = ", ".join(sorted(set(unknown))[:10])
+        if len(unknown) > 10:
+            shown += f", … (+{len(unknown) - 10})"
+        return None, f"Carte(s) inconnue(s) : {shown}"
+    if not clean:
+        return None, "Le deck ne peut pas être vide."
+
+    total = sum(clean.values())
+    if total > MAX_CUSTOM_DECK_CARDS:
+        return None, (
+            f"Le deck personnalisé dépasse la limite de {MAX_CUSTOM_DECK_CARDS} cartes."
+        )
+    return clean, None
+
+
 def set_custom_deck(
     game_id: str,
     pseudo: str,
@@ -135,10 +208,9 @@ def set_custom_deck(
     if room["status"] != "waiting":
         return None, "La partie a déjà commencé."
 
-    # Nettoyer : ne garder que les valeurs > 0
-    clean = {k: int(v) for k, v in deck.items() if int(v) > 0}
-    if not clean:
-        return None, "Le deck ne peut pas être vide."
+    clean, error = _validate_custom_deck(deck)
+    if error:
+        return None, error
 
     room["custom_deck"] = clean
     room["preset_id"] = None    # deck perso prime sur le preset

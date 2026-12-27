@@ -15,6 +15,7 @@ class Power(Enum):
     CAN_BE_JAILED = "can_be_jailed" # peut se prendre la carte prison
     FIRST_HOUSE_FREE = "first_house_free" # la première maison posée est gratuite
     HAS_BEEN_BANDIT = "has_been_bandit" # ce joueur a été bandit dans la partie
+    HAS_DONE_ATTENTAT = "has_done_attentat" # ce joueur a fait un attentat dans la partie
     CAN_BE_PRICED = "can_be_priced" # peut recevoir un grand prix d'excellence
     INFINITE_STUDY = "infinite_study" # peut étudier a l'infini
     TRAVEL_FREE = "travel_free" # les voyages sont gratuits

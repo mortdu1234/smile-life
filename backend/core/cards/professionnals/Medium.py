@@ -21,7 +21,7 @@ class Medium(JobCard):
     def apply_card_effect(self, game: Game, current_player: Player) -> bool:
         """Permet de voir les 13 prochaines cartes du jeu"""
         max_cards = min(13, len(game.deck))
-        next_cards: list["Card"] = [game.deck[-i] for i in range(max_cards)]
+        next_cards: list["Card"] = [game.deck[-i] for i in range(1, max_cards + 1)]
         interface = current_player.get_interface()
         interface.show_cards(
             title="Médiums",

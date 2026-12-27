@@ -1,7 +1,11 @@
+import logging
 from enum import Enum
 
 from .cards.Card import Card
 
+
+
+logger = logging.getLogger(__name__)
 
 class PlayedCardGroup(Enum):
     """Enum pour les différents groupes de cartes jouées devant un joueur"""
@@ -51,7 +55,7 @@ class PlayedCardGroup(Enum):
             return PlayedCardGroup.OTHER
         if isinstance(card, Hardship):
             return PlayedCardGroup.HARDSHIP
-        print(f"[WARNING] la carte {card.__class__.__name__} n'est pas bien rangée")
+        logger.warning(f"[WARNING] la carte {card.__class__.__name__} n'est pas bien rangée")
         return PlayedCardGroup.OTHER
         
     

@@ -1,6 +1,9 @@
-flask
-flask-socketio
-python-dotenv
-eventlet
-python-socketio[client]
-pytest
+Flask==3.1.2
+Flask-SocketIO==5.5.1
+python-socketio[client]==5.14.3
+python-dotenv==1.2.2
+eventlet==0.40.3
+gevent==26.5.0
+matplotlib==3.10.7
+Werkzeug==3.1.3
+pytest==9.2.0

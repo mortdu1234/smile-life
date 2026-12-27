@@ -1,9 +1,13 @@
+import logging
 from backend.core.Game import Game
 from backend.core.Player import Player
 from backend.core.Power import Power
 from .HardshipCard import Hardship
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.Game import Game
     from backend.core.Player import Player
     from backend.userIo.interface import UserIO
@@ -21,7 +25,7 @@ class Redoublement(Hardship):
             return False
 
         # Vérifie si le joueur est immunisé
-        print(f"pouvoir du joueur '{player.name}':", player.get_power())
+        logger.debug(f"pouvoir du joueur '{player.name}': {player.get_power()}")
         if Power.NO_REDOUBLEMENT in player.get_power():
             return False
         

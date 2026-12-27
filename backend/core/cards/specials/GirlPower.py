@@ -1,9 +1,13 @@
+import logging
 from .SpecialCard import SpecialCard
 from typing import TYPE_CHECKING
 from ...Power import Power
 from ...PlayerCardGroup import PlayedCardGroup as groupe
 from ....userIo.interface import IOType
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from ....userIo.interface import UserIO
     from ...Game import Game
     from ...Player import Player
@@ -33,7 +37,7 @@ class GrilPower(SpecialCard):
         
         interface = current_player.get_interface()
         if len(available_card) == 0:
-            print("[DEBUG] aucune cartes spéciales n'est jouables")
+            logger.debug("[DEBUG] aucune cartes spéciales n'est jouables")
             return
         card_selected = interface.ask_card(
             prompt="Choisit la carte spéciale à rejouer",

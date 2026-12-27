@@ -1,7 +1,11 @@
+import logging
 from backend.core.Power import Power
 from .HardshipCard import Hardship
 from typing import TYPE_CHECKING
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.Game import Game
     from backend.core.Player import Player
     from backend.userIo.interface import UserIO
@@ -25,7 +29,7 @@ class Attentat(Hardship):
         for player in players:
             power = player.get_power()
             if Power.CHILDREN_PROTECTED in power:
-                print("[DEBUG] Le joueur {} est protégé de l'attentat".format(player.name))
+                logger.debug("[DEBUG] Le joueur {} est protégé de l'attentat".format(player.name))
                 continue
             for card in player.get_card_from_group(PlayedCardGroup.CHILDREN):
                 if isinstance(card, ChildCard) and not card.is_protected:
@@ -38,9 +42,10 @@ class Attentat(Hardship):
     def apply_card_effect(self, game: "Game", current_player: "Player") -> bool:
         self.target_player = current_player
         # Action
-        self.hardship_effect(game, self.target_player)
-        
-        return True
+        success = self.hardship_effect(game, self.target_player)
+        if success:
+            current_player.add_power(Power.HAS_DONE_ATTENTAT)
+        return success
 
     def get_name(self) -> str:
         return "Attentat"

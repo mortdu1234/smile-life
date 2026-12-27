@@ -1,4 +1,8 @@
+import logging
 from typing import TYPE_CHECKING
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ...Game import Game
@@ -62,7 +66,7 @@ class JobCard(Card):
             return False, f"Vous ne pouvez pas poser un métier avec plus de 4 d'étude"
 
 
-        print(f"essaye de poser un métier : {player.get_job()}")
+        logger.info(f"essaye de poser un métier : {player.get_job()}")
         if player.get_job():
             return False, "Vous avez déja un métier"
         return super().can_be_played(player, game)

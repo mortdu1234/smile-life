@@ -1,8 +1,12 @@
+import logging
 from ..Card import Card
 
 from backend.core.PlayerCardGroup import PlayedCardGroup as groupe
 from backend.userIo.interface import IOType
 from typing import TYPE_CHECKING
+
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from backend.userIo.interface import UserIO
@@ -36,7 +40,7 @@ class Hardship(Card):
         targetted_players: "list[Player]" = self._selection_cibles(game)
         target: "Player | None" = interface.ask_player("Selection d'une cible", targetted_players, IOType.PLAYER_PICKER)
         if not target:
-            print("[ERROR] aucune cible n'a été choisie")
+            logger.error("[ERROR] aucune cible n'a été choisie")
             return False
         else:
             self.target_player = target
@@ -58,7 +62,7 @@ class Hardship(Card):
             current_player.remove_card_from_hand(self)
             self.target_player.add_card_to_played(self)
         else:
-            print("[ERROR] : il y a une erreur lors du pouvoir")
+            logger.error("[ERROR] : il y a une erreur lors du pouvoir")
 
     def apply_card_effect(self, game: "Game", current_player: "Player") -> bool:
         interface = current_player.get_interface()

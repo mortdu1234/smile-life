@@ -11,7 +11,7 @@ from backend.hub import (
     join_room, leave_room, set_preset, set_custom_deck,
     room_save,
 )
-from backend.game import load_presets, get_bot_types, BOT_INTERFACES
+from backend.game import load_presets, get_bot_types, BOT_INTERFACES, get_game
 from backend.core.cards.cardCatalog import get_catalog_nested, get_catalog_by_category, TYPE1_ORDER
 from backend.core.cards.LoaderCard import get_catalog_image_map
 
@@ -56,6 +56,13 @@ def index():
                 if not error:
                     session["pseudo"] = pseudo
                     session["game_id"] = room["id"]
+                    if room["status"] == "playing":
+                        if not get_game(room["id"]):
+                            return redirect(url_for(
+                                "hub.index",
+                                error="Partie introuvable ou expirée.",
+                            ))
+                        return redirect(url_for("game.play", game_id=room["id"]))
                     return redirect(url_for("hub.lobby", game_id=room["id"]))
 
     return render_template("index.html", games=get_open_rooms(), error=error)
@@ -223,9 +230,16 @@ def custom_deck(game_id):
     et le stocke dans la room.
     """
     pseudo = session.get("pseudo")
-    data = request.get_json(silent=True)
+    room = get_room(game_id)
+    if not room:
+        return jsonify({"error": "Partie introuvable."}), 404
+    if pseudo != room["host"]:
+        return jsonify({"error": "Seul l'hôte peut composer le deck."}), 403
+    if room["status"] != "waiting":
+        return jsonify({"error": "La partie a déjà commencé."}), 400
 
-    if not data or "deck" not in data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "deck" not in data:
         return jsonify({"error": "Payload invalide."}), 400
 
     _, error = set_custom_deck(game_id, pseudo, data["deck"])

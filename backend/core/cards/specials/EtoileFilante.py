@@ -1,5 +1,3 @@
-from time import sleep
-
 from .SpecialCard import SpecialCard
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -46,15 +44,21 @@ class EtoileFilante(SpecialCard):
     def apply_card_effect(self, game: "Game", current_player: "Player") -> bool:
         """Recupère une carte depuis la défausse posable et la pose immédiatement"""
         cards_availables = self._get_available_card(current_player, game)
-        if len(cards_availables) > 0:
-            from ....userIo.interface import IOType
-            interface = current_player.get_interface()
-            selected_card: "Card | None" = interface.ask_card(prompt="Recherche dans la défausse : Etoile Filante", cards=cards_availables, kind=IOType.CARD_PICKER)
-            if selected_card:
-                game.remove_card_from_discard(selected_card)
-                current_player.add_card_to_hand(selected_card)
-                sleep(0.2)
-                selected_card.play_card(game, current_player)
+        if not cards_availables:
+            return False
+        from ....userIo.interface import IOType
+        interface = current_player.get_interface()
+        selected_card: "Card | None" = interface.ask_card(prompt="Recherche dans la défausse : Etoile Filante", cards=cards_availables, kind=IOType.CARD_PICKER)
+        if not selected_card or selected_card not in cards_availables:
+            return False
+        game.remove_card_from_discard(selected_card)
+        current_player.add_card_to_hand(selected_card)
+        selected_card.play_card(game, current_player)
+        if selected_card in current_player.get_hand():
+            # La carte n'a pas pu être posée : on la remet en défausse sans doublon
+            current_player.remove_card_from_hand(selected_card)
+            game.add_card_to_discard(selected_card)
+            return False
         return super().apply_card_effect(game, current_player)
     
     def get_card_rule(self) -> str:

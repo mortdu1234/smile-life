@@ -4,21 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Salle d'attente — {{ room.id }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/lobby.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/light-mode/lobby.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/light-mode/theme-switcher.css') }}" />
   <style>
     /* ── Bot slots ── */
     .btn-add-bot {
       margin-left: auto;
       padding: 4px 10px;
       font-size: 0.75rem;
-      border: 1px dashed var(--color-border, #ccc);
+      border: 1px dashed var(--line, #ccc);
       border-radius: 6px;
       background: transparent;
       cursor: pointer;
-      color: var(--color-muted, #888);
+      color: var(--muted, #888);
       transition: background 0.15s, color 0.15s;
     }
-    .btn-add-bot:hover { background: var(--color-surface2, #f0f0f0); color: var(--color-text, #333); }
+    .btn-add-bot:hover { background: var(--line, #f0f0f0); color: var(--text, #333); }
 
     .btn-remove-bot {
       margin-left: auto;
@@ -28,12 +30,12 @@
       border-radius: 5px;
       background: transparent;
       cursor: pointer;
-      color: var(--color-muted, #aaa);
+      color: var(--muted, #aaa);
       transition: color 0.15s;
     }
     .btn-remove-bot:hover { color: #e55; }
 
-    .slot-tag.bot-tag { background: var(--color-surface2, #e8e8ff); color: #555; }
+    .slot-tag.bot-tag { background: var(--line, #e8e8ff); color: var(--muted, #555); }
     .slot.bot { opacity: 0.85; }
   </style>
   <script>window.BASE_URL = "{{ BASE_URL }}";</script>
@@ -42,6 +44,7 @@
 
   <nav>
     <div class="nav-logo">Salon <span>&</span> Jeux</div>
+    <theme-switcher></theme-switcher>
     <a href="{{ url_for('hub.leave', game_id=room.id) }}" class="nav-back">← Quitter</a>
   </nav>
 
@@ -630,6 +633,7 @@
       }, 2000);
     })();
   </script>
+  <script src="{{ url_for('static', filename='js/components/theme-switcher.js') }}"></script>
 
 </body>
 </html>

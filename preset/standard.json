@@ -1,7 +1,7 @@
 {
   "id": "standard",
   "label": "🎮 Base",
-  "description": "Uniquement les cartes de base (sans cartes spéciales ni extensions)",
+  "description": "Cartes de base et cartes spéciales (anniversaire, arc_en_ciel, casino, chance, etoile_filante, heritage, piston, troc, tsunami, vengeance), sans rôles ni extensions",
   "deck": {
     "study__1": 22, "study__2": 3,
 

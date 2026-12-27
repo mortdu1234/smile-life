@@ -1,3 +1,4 @@
+import logging
 from http.client import TEMPORARY_REDIRECT
 from time import sleep
 from typing import Sequence, TYPE_CHECKING
@@ -5,7 +6,10 @@ from typing import Sequence, TYPE_CHECKING
 
 
 from .interface import UserIO, IOType
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+
     from backend.core.roles.PlayerRole import PlayerRole
     from ..core.cards.CardAttributes import CanBeUseOnAcquisition
     from ..core.Player import Player
@@ -65,7 +69,7 @@ class WebIO(UserIO):
         }
         new_hands_origins: list[list[dict]] = self._queue.get()
         self.pending = None
-        print(f"yousk {new_hands_origins}")
+        logger.info(f"yousk {new_hands_origins}")
         return [
             [hands[origin["player"]][origin["card"]] for origin in new_hand]
             for new_hand in new_hands_origins
@@ -152,7 +156,7 @@ class WebIO(UserIO):
         """Affiche l'overlay de sélection de salaires.
         Bloque la greenlet jusqu'à ce que le joueur valide une sélection dont la somme >= cost.
         """
-        print(f"APPEL DE ASK SALARIES + longeur de la queue = {len(self._queue)}")
+        logger.info(f"APPEL DE ASK SALARIES + longeur de la queue = {len(self._queue)}")
         sleep(TEMPS_ATTENTES)
         self.pending = {
             "ui_component": IOType.SALARY_SELECTOR.value,
@@ -163,7 +167,7 @@ class WebIO(UserIO):
         indices: list[int] = self._queue.get()
         self.pending = None
 
-        print(f"FIN DE ASK SALARIES + longeur de la queue = {len(self._queue)}")
+        logger.info(f"FIN DE ASK SALARIES + longeur de la queue = {len(self._queue)}")
         return [salaries[i] for i in indices]
 
     def show_cards(self, title: str, prompt: str, cards: Sequence["Card"]) -> None:
@@ -186,7 +190,7 @@ class WebIO(UserIO):
 
     def submit_indices(self, indices: list[int]) -> None:
         """Appelé par la route Flask quand l'utilisateur valide une sélection multiple."""
-        print("YOUSKKKKKKKKK")
+        logger.info("YOUSKKKKKKKKK")
         self._queue.put(indices)
 
     def submit_dismiss(self) -> None:

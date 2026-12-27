@@ -1,8 +1,9 @@
 """
 Blueprint Flask /game
 """
+import logging
 from flask import Blueprint, request, redirect, url_for, session, render_template, jsonify, abort
-from backend.core.Game import Game
+from backend.core.Game import Game, TurnState
 from backend.game import (
     start_game, get_game
 )
@@ -12,7 +13,10 @@ from backend.webSocket import broadcast_game
 import gevent
 import time
 
+
 # Parties dont l'ordonnanceur de bots est déjà actif (anti-doublon)
+logger = logging.getLogger(__name__)
+
 _scheduled_bot_games: set[str] = set()
 
 # Borne de sécurité : nombre maximum de tours de bots enchaînés par greenlet
@@ -42,8 +46,43 @@ def _observer_readonly(game) -> bool:
     return session.get("observing_game_id") == game.id
 
 
+def _is_participant(game) -> bool:
+    """Session correspondant à un joueur de la partie."""
+    pseudo = session.get("pseudo")
+    return bool(pseudo) and any(p.name == pseudo for p in game.players)
+
+
 def _observer_readonly_response():
     return jsonify({"ok": False, "error": "Mode observateur : lecture seule."}), 403
+
+
+def _finished_response():
+    return jsonify({"ok": False, "error": "La partie est terminée."}), 400
+
+
+def _close_learning_episodes(game) -> None:
+    """Clôt l'épisode d'apprentissage de chaque interface IA (une seule fois)."""
+    if game is None:
+        return
+    closed = getattr(game, "_closed_learning_interfaces", None)
+    if closed is None:
+        closed = set()
+        setattr(game, "_closed_learning_interfaces", closed)
+    for player in game.players:
+        interface = player.get_interface()
+        finish_episode = getattr(interface, "finish_episode", None)
+        if not callable(finish_episode):
+            continue
+        key = id(interface)
+        if key in closed:
+            continue
+        closed.add(key)
+        try:
+            finish_episode(player, game)
+        except Exception as exc:
+            logger.warning(
+                f"[bots] hook finish_episode ignoré pour {player.name} ({game.id}) : {exc}"
+            )
 
 
 def _card_id_from_body() -> tuple[int | None, str]:
@@ -66,6 +105,8 @@ def _schedule_bots(game_id: str) -> None:
     game = get_game(game_id)
     if not game:
         return
+    if getattr(game, "finished", False):
+        return
     if not getattr(game.get_current_player(), "is_bot", False):
         return
     _scheduled_bot_games.add(game_id)
@@ -79,23 +120,39 @@ def _run_bot_turns(game_id: str) -> None:
             game = get_game(game_id)
             if not game:
                 break
+            if getattr(game, "finished", False):
+                _close_learning_episodes(game)
+                break
             player = game.get_current_player()
             if not getattr(player, "is_bot", False):
+                break
+            if not game.deck and game.turn_state == TurnState.PIOCHE and player.skip_turn <= 0:
+                game.end_game()
+                broadcast_game(game)
+                _close_learning_episodes(game)
                 break
             broadcast_game(game)
             gevent.sleep(0.5)
 
-            # Re-vérification après la pause (la partie a pu être supprimée)
+            # Re-vérification après la pause (la partie a pu être supprimée ou terminée)
             game = get_game(game_id)
             if not game:
+                break
+            if getattr(game, "finished", False):
+                _close_learning_episodes(game)
                 break
             player = game.get_current_player()
             if not getattr(player, "is_bot", False):
                 break
+            if not game.deck and game.turn_state == TurnState.PIOCHE and player.skip_turn <= 0:
+                game.end_game()
+                broadcast_game(game)
+                _close_learning_episodes(game)
+                break
             try:
                 player.get_interface().play_turn(player, game)
             except Exception as exc:
-                print(f"[bots] erreur pendant le tour de {player.name} ({game_id}) : {exc}")
+                logger.error(f"[bots] erreur pendant le tour de {player.name} ({game_id}) : {exc}")
                 break
 
             # Hook d'apprentissage de tour (duck typing) : ne casse jamais la boucle.
@@ -105,24 +162,42 @@ def _run_bot_turns(game_id: str) -> None:
                 try:
                     observe_turn_end(player, game)
                 except Exception as exc:
-                    print(
+                    logger.warning(
                         f"[bots] hook apprentissage ignoré pendant le tour de "
                         f"{player.name} ({game_id}) : {exc}"
                     )
 
             broadcast_game(game)
+
+            # La partie a pu se terminer pendant le tour du bot (pioche vide).
+            if getattr(game, "finished", False):
+                _close_learning_episodes(game)
+                break
     finally:
+        game = get_game(game_id)
+        if game and getattr(game, "finished", False):
+            _close_learning_episodes(game)
         _scheduled_bot_games.discard(game_id)
 
 
 def _action_response(success: bool, reason: str, game_id: str):
+    game = get_game(game_id)
     if success:
-        game = get_game(game_id)
-        broadcast_game(game)
-        _schedule_bots(game_id)
+        if game:
+            broadcast_game(game)
+            if getattr(game, "finished", False):
+                _close_learning_episodes(game)
+            else:
+                _schedule_bots(game_id)
         pseudo = session.get("pseudo")
         state = game.to_dict(viewer=pseudo) if game else None
         return jsonify({"ok": True, "state": state})
+    if game and getattr(game, "finished", False):
+        broadcast_game(game)
+        _close_learning_episodes(game)
+        pseudo = session.get("pseudo")
+        state = game.to_dict(viewer=pseudo)
+        return jsonify({"ok": False, "error": reason or "Action impossible.", "state": state}), 400
     return jsonify({"ok": False, "error": reason or "Action impossible."}), 400
 
 
@@ -131,27 +206,49 @@ def _action_response(success: bool, reason: str, game_id: str):
 def register_socket_events(sio):
     @sio.on('connect')
     def on_connect():
-        print(f"[WS] ⚡ connecté: {request.sid}")
+        logger.info(f"[WS] ⚡ connecté: {request.sid}")
 
     @sio.on('disconnect')
     def on_disconnect():
-        print(f"[WS] déconnecté: {request.sid}")
+        logger.info(f"[WS] déconnecté: {request.sid}")
 
     @sio.on('join')
     def on_join(data):
+        data = data if isinstance(data, dict) else {}
         game_id = data.get('game_id')
         pseudo  = data.get('pseudo')
+        if not isinstance(game_id, str) or not isinstance(pseudo, str):
+            logger.warning(f"[WS] join ignoré : payload invalide ({data!r})")
+            return
+        game_id = game_id.strip()
+        pseudo  = pseudo.strip()
         game = get_game(game_id)
         
         if not game:
             return
+
+        # Autorise uniquement un participant avec sa propre session, ou une
+        # session observatrice de cette partie pour un joueur existant.
+        player_names = [p.name for p in game.players]
+        session_pseudo = session.get("pseudo")
+        observing = session.get("observing_game_id") == game.id
+        if pseudo not in player_names or not (
+            observing or session_pseudo == pseudo
+        ):
+            logger.warning(
+                f"[WS] join refusé pour {pseudo!r} sur {game.id} "
+                f"(session={session_pseudo!r}, observing={observing})"
+            )
+            return
             
-        # On permet de rejoindre la room du jeu même si on n'est pas sur la liste des joueurs actifs
-        join_room(f"player_{pseudo}_{game_id}") # Utile pour voir la main du joueur switché
-        join_room(game_id)                      # Utile pour les événements globaux
+        join_room(f"player_{pseudo}_{game.id}") # Utile pour voir la main du joueur switché
+        join_room(game.id)                      # Utile pour les événements globaux
         
-        print(f"[WS] 👁 {pseudo} observe la partie {game_id}")
-        sio.emit('game_update', game.to_dict(viewer=pseudo), room=request.sid)
+        logger.info(f"[WS] 👁 {pseudo} observe la partie {game.id}")
+        # Une session observatrice ne doit jamais recevoir de main ; un
+        # participant authentique reçoit la sienne.
+        viewer = None if observing else pseudo
+        sio.emit('game_update', game.to_dict(viewer=viewer), room=request.sid)
 
 # ── Lancer la partie ───────────────────────────────────────────────────────────
 
@@ -224,10 +321,19 @@ def board_as(game_id, player_name):
         ))
 
     player_names = [p.name for p in game.players]
+
+    # Accès observateur réservé aux participants de la partie ou aux sessions
+    # marquées observatrices par l'entrée hub (POST /hub/observe/<game_id>).
+    if not (_is_participant(game) or _observer_readonly(game)):
+        return redirect(url_for(
+            "hub.index",
+            error="Accès refusé : vue réservée aux joueurs et observateurs de la partie.",
+        ))
+
     if player_name not in player_names:
         abort(404, "Joueur introuvable.")
 
-    # Accès direct à la vue observateur : marque la session comme observatrice
+    # Accès autorisé à la vue observateur : marque la session comme observatrice
     session["observing_game_id"] = game.id
 
     current_player = game.get_current_player()
@@ -250,6 +356,11 @@ def state(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"error": "Partie introuvable."}), 404
+    if _observer_readonly(game):
+        # Observateur : aucune main de joueur révélée.
+        return jsonify(game.to_dict(viewer=None))
+    if not _is_participant(game):
+        return jsonify({"ok": False, "error": "Accès refusé."}), 403
     pseudo = session.get("pseudo")
     return jsonify(game.to_dict(viewer=pseudo))
 
@@ -261,6 +372,8 @@ def draw(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.draw_card_from_deck(player_id)
         return _action_response(success, reason, game_id)
@@ -272,6 +385,8 @@ def draw_discard(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.draw_card_from_discard(player_id)
         return _action_response(success, reason, game_id)
@@ -284,6 +399,8 @@ def draw_river(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         card_id, reason = _card_id_from_body()
         if not card_id:
             return _action_response(False, reason, game_id)
@@ -305,6 +422,8 @@ def place(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         card_id, reason = _card_id_from_body()
         if not card_id:
@@ -321,6 +440,8 @@ def discard(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         card_id, reason = _card_id_from_body()
         if not card_id:
@@ -338,14 +459,16 @@ def discard_job_route(game_id):
     """Permet d'effectuer une démission comme action"""
     game = get_game(game_id)
     if not game:
-        print("[ERROR] Game non trouvée")
+        logger.error("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
-        print(reason)
+        logger.warning(reason)
         return _action_response(False, reason, game_id)
     success, reason = game.discard_job_card(player_id, card_id)
     return _action_response(success, reason, game_id)
@@ -355,14 +478,16 @@ def discard_wedding_route(game_id):
     """Permet de divorcer volontairement"""
     game = get_game(game_id)
     if not game:
-        print("[ERROR] Game non trouvée")
+        logger.error("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
-        print(reason)
+        logger.warning(reason)
         return _action_response(False, reason, game_id)
     success, reason = game.discard_wedding_card(player_id, card_id)
     return _action_response(success, reason, game_id)
@@ -372,14 +497,16 @@ def discard_adultery_route(game_id):
     """Permet de supprimer volontairement son adultaire"""
     game = get_game(game_id)
     if not game:
-        print("[ERROR] Game non trouvée")
+        logger.error("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
-        print(reason)
+        logger.warning(reason)
         return _action_response(False, reason, game_id)
     success, reason = game.discard_adultery_card(player_id, card_id)
     return _action_response(success, reason, game_id)
@@ -393,6 +520,8 @@ def skip(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.skip_turn(player_id)
         return _action_response(success, reason, game_id)
@@ -406,6 +535,8 @@ def finish_turn(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.finish_turn(player_id)
         return _action_response(success, reason, game_id)
@@ -421,10 +552,12 @@ def pending(game_id):
     game = get_game(game_id)
     if not game:
         return jsonify({"pending": None})
+    if _observer_readonly(game):
+        return jsonify({"pending": None})
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
-        return jsonify({"pending": None})
+        return jsonify({"ok": False, "error": "Accès refusé."}), 403
     return jsonify({"pending": player.get_interface().pending}) # type: ignore
 
 
@@ -435,6 +568,8 @@ def submit_indices(game_id):
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -452,6 +587,8 @@ def dismiss(game_id):
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -466,6 +603,8 @@ def submit(game_id):
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -484,6 +623,8 @@ def submit_hands(game_id):
         return jsonify({"ok": False, "error": "Partie introuvable."}), 404
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     pseudo = session.get("pseudo")
     player = next((p for p in game.players if p.name == pseudo), None)
     if not player:
@@ -503,6 +644,8 @@ def stop_arc_en_ciel(game_id):
     if game:
         if _observer_readonly(game):
             return _observer_readonly_response()
+        if game.finished:
+            return _finished_response()
         player_id = game.get_current_player().get_id()
         success, reason = game.stop_arc_en_ciel(player_id)
         return _action_response(success, reason, game_id)
@@ -514,14 +657,16 @@ def bet_on_casino(game_id):
     """Permet d'effectuer une mise au casino"""
     game = get_game(game_id)
     if not game:
-        print("[ERROR] Game non trouvée")
+        logger.error("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     player_id = game.get_current_player().get_id()
     card_id, reason = _card_id_from_body()
     if not card_id:
-        print(reason)
+        logger.warning(reason)
         return _action_response(False, reason, game_id)
     success, reason = game.bet_on_casino(player_id, card_id)
     return _action_response(success, reason, game_id)
@@ -532,10 +677,12 @@ def use_role_power(game_id):
     """Permet d'utiliser le pouvoir du role"""
     game = get_game(game_id)
     if not game:
-        print("[ERROR] Game non trouvée")
+        logger.error("[ERROR] Game non trouvée")
         return _action_response(False, "[ERROR] Game non trouvée", game_id)    
     if _observer_readonly(game):
         return _observer_readonly_response()
+    if game.finished:
+        return _finished_response()
     player_id = game.get_current_player().get_id()
     success, reason = game.use_role_power(player_id)
     return _action_response(success, reason, game_id)
