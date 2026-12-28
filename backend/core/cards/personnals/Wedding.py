@@ -38,19 +38,10 @@ class Adultery(Card):
     def get_name(self) -> str:
         return "Adultère"
     def discard_card(self, game: "Game", owner: "Player") -> None:
-        # vérifie si le joueur possède un adultère, dans ce cas, le retire aussi
-        from .Wedding import Adultery
-        played = owner.get_card_from_group(groupe.VIE_PERSONNELLE)
-        for card in played:
-            if isinstance(card, Adultery):
-                owner.remove_card(card, game)
         return super().discard_card(game, owner)
     
     def can_be_discard(self, player: "Player", game: "Game") -> tuple[bool, str]:
         """vérifie si on peut annuler son adultère ou non"""
-        from ...Game import TurnState
-        if game.turn_state == TurnState.PIOCHE:
-            return True, ""
-        return False, "on ne peut quitter son adultère que avant de piocher"
+        return True, ""
     def get_card_rule(self) -> str:
         return """Les adultères permet de continuer a flirter après le marriage, les flirts pendant un adultère ne peuvent pas etre volé. Par contre en cas de divorce, le joueur pert son marriage, son adultère et aussi tous ces enfants. Le joueur peut défausser son adultère a tout moment, alors il ne pert rien, et il jette son adultère dans la défausse. Il ne perd pas de tour a défausser son adultère, il peut le faire a tout moment"""+ "\n"+ "="*10+ "\n" + super().get_card_rule()

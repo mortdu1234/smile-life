@@ -187,6 +187,7 @@ class Game:
         self.players = players
         self.deck = deck
         self.discard = []
+        self.discard_owners: dict[int, int] = {}
         self.player_turn = 0
         self.center_cards_played = []
         self.historique = []
@@ -433,11 +434,14 @@ class Game:
         """supprime une carte de la défausse et renvois l'indice"""
         indice = self.discard.index(card)
         self.discard.remove(card)
+        self.discard_owners.pop(card.get_id(), None)
         return indice
     
 
-    def add_card_to_discard(self, card: "Card", indice:int|None=None):
+    def add_card_to_discard(self, card: "Card", indice:int|None=None, player_id:int|None=None):
         """ajoute une carte a la défausse"""
+        if player_id is not None:
+            self.discard_owners[card.get_id()] = player_id
         if not indice:
             self.discard.append(card)
             return
@@ -447,7 +451,9 @@ class Game:
     def take_card_from_discard(self) -> "Card|None":
         if len(self.discard) == 0:
             return None
-        return self.discard.pop()
+        card = self.discard.pop()
+        self.discard_owners.pop(card.get_id(), None)
+        return card
 
     def take_card_from_deck(self) -> "Card|None":
         """prend une carte du deck"""
@@ -607,7 +613,10 @@ class Game:
         card = self.get_last_discard()
         if not card:
             return False, "[ERROR] Défausse vide"
-        
+
+        if self.discard_owners.get(card.id) == player.id:
+            return False, "[ERROR] tu ne peux pas reprendre une carte que tu as défaussée"
+
         success, reason = card.can_be_played(player, self)
         if not success:
             return False, reason
@@ -635,7 +644,7 @@ class Game:
             logger.error("[ERROR] La carte n'est pas trouvée")
             return False, ""
         player.remove_card_from_hand(card)
-        self.discard.append(card)
+        self.add_card_to_discard(card, player_id=player.id)
         self.add_to_history(f"Le joueur {self.get_current_player().name} a défaussé {card.get_name()}")
 
         ephemeride = self.get_ephemeride()
@@ -665,7 +674,7 @@ class Game:
                     return False, reason
                 else:
                     player.remove_card(card, self)
-                    self.add_card_to_discard(card)
+                    self.add_card_to_discard(card, player_id=player.id)
                     self.add_to_history(f"Le joueur {self.get_current_player().name} se défausse de son métier : {card.get_name()}")    
                     if Power.INSTANT_QUIT_JOB in player.get_power():
                         return True, ""
@@ -692,7 +701,7 @@ class Game:
                 success, reason = card.can_be_discard(player, self)
                 if success:
                     player.remove_card(card, self)
-                    self.add_card_to_discard(card)
+                    self.add_card_to_discard(card, player_id=player.id)
                     self.add_to_history(f"Le joueur {self.get_current_player().name} se défausse de son marriage {card.get_name()}")
                     if Power.INSTANT_QUIT_WEDDING in player.get_power():
                         return True, ""
@@ -706,7 +715,7 @@ class Game:
             return False, "[ERROR] La carte n'est pas trouvée"
 
     @validate_player
-    @validate_phase(TurnState.POSE, TurnState.PIOCHE)
+    @validate_phase(TurnState.PIOCHE, TurnState.POSE, TurnState.IN_DISCARDING, TurnState.IN_PLACING)
     def discard_adultery_card(self, player_id: int, card_id: int) -> tuple[bool, str]:
         """supprime son adultaire volontairement"""
         logger.info("[INFO] action du joueur : défausser son adultère")
@@ -718,7 +727,7 @@ class Game:
                 success, reason = card.can_be_discard(player, self)
                 if success:
                     player.remove_card(card, self)
-                    self.add_card_to_discard(card)
+                    self.add_card_to_discard(card, player_id=player.id)
                     self.add_to_history(f"Le joueur {self.get_current_player().name} se défausse de son adultère {card.get_name()}")
 
                     return True, ""
@@ -790,6 +799,8 @@ class Game:
         if card is None:
             card = self.get_last_discard()
             assert card is not None, "la carte n'est pas trouvée"
+            if self.discard_owners.get(card.id) == player.id:
+                return False, "[ERROR] tu ne peux pas reprendre une carte que tu as défaussée"
             player.add_card_to_hand(card)
             come_from_discard = True
             logger.debug("[DEBUG] la carte viens de la défausse")

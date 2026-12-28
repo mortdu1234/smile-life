@@ -24,7 +24,7 @@ class Porc(Hardship):
             flirt_card = target.get_last_flirt()
             if flirt_card:
                 target.remove_card(flirt_card, game)
-                game.add_card_to_discard(flirt_card)
+                game.add_card_to_discard(flirt_card, player_id=target.id)
         return super().hardship_effect(game, target)
     
     def apply_card_effect(self, game: "Game", current_player: "Player") -> bool:

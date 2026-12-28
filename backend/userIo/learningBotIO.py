@@ -1,28 +1,28 @@
 """
 Interface de bot IA par renforcement léger.
-
+ 
 Étend `BotIO` : les actions légales (pioche, pose/défausse, séquences multiples,
 questions) sont énumérées puis choisies par une politique epsilon-greedy sur
 les prédictions d'un `LearningModel` linéaire. Les traits n'utilisent que des
 informations publiques / propres au joueur (jamais les mains adverses ni
 l'ordre de la pioche).
-
+ 
 Hooks d'apprentissage appelés par l'appelant après chaque tour / en fin de
 partie : `observe_turn_end(player, game)` et `finish_episode(player, game)`.
 Toutes les erreurs du modèle sont journalisées et avalées pour ne jamais
 bloquer le scheduler web.
 """
 from __future__ import annotations
-
+ 
 import logging
 import random
 import time
 from typing import TYPE_CHECKING
-
+ 
 from .botIO import BotIO, MAX_MULTI_ACTIONS
 from .interface import IOType
 from .learningModel import LearningModel, get_shared_model
-
+ 
 if TYPE_CHECKING:
     from ..core.Player import Player
     from ..core.Game import Game
@@ -30,21 +30,21 @@ if TYPE_CHECKING:
     from ..core.cards.CardAttributes import CanBeUseOnAcquisition
     from ..core.cards.acquisitions.Acquisition import Acquisition
     from ..core.roles.PlayerRole import PlayerRole
-
+ 
 logger = logging.getLogger(__name__)
-
+ 
 DEFAULT_ALPHA = 0.05
-FINAL_GAMMA = 0.9
+FINAL_GAMMA = 0.97
 SAVE_INTERVAL_SECONDS = 30.0
 MAX_EPISODE_TRANSITIONS = 4000
-
-
+ 
+ 
 # ── Helpers de traits (stables, sans id d'instance) ────────────────────────────
-
+ 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
-
-
+ 
+ 
 def _bucket(value: int, step: int, cap: int) -> int:
     if step <= 0:
         return 0
@@ -53,22 +53,22 @@ def _bucket(value: int, step: int, cap: int) -> int:
     except Exception:
         return 0
     return max(0, min(cap, bucket))
-
-
+ 
+ 
 def _safe_int(value, default: int = 0) -> int:
     try:
         return int(value)
     except Exception:
         return default
-
-
+ 
+ 
 def _card_id(card) -> int | None:
     try:
         return int(card.get_id())
     except Exception:
         return None
-
-
+ 
+ 
 def _card_identity(card) -> str:
     """Identité stable d'une carte : classe/MRO observée + image_path (pas d'id)."""
     try:
@@ -80,12 +80,12 @@ def _card_identity(card) -> str:
     except Exception:
         image_path = ""
     return f"{cls_name}|{image_path}"
-
-
+ 
+ 
 def _card_smiles(card) -> int:
     return _safe_int(getattr(card, "smiles", 0), 0)
-
-
+ 
+ 
 def _optional_salary_value(card) -> int | None:
     fn = getattr(card, "get_value", None)
     if not callable(fn):
@@ -94,8 +94,8 @@ def _optional_salary_value(card) -> int | None:
         return int(fn())
     except Exception:
         return None
-
-
+ 
+ 
 def _makes_free(card) -> bool:
     fn = getattr(card, "makes_acquisition_free", None)
     if not callable(fn):
@@ -104,8 +104,8 @@ def _makes_free(card) -> bool:
         return bool(fn())
     except Exception:
         return False
-
-
+ 
+ 
 def _card_group_value(card) -> str | None:
     try:
         from ..core.PlayerCardGroup import PlayedCardGroup
@@ -113,13 +113,13 @@ def _card_group_value(card) -> str | None:
         return getattr(group, "value", str(group))
     except Exception:
         return None
-
-
+ 
+ 
 def _card_sort_key(card) -> tuple:
     cid = _card_id(card)
     return (cid if cid is not None else -1, _card_identity(card))
-
-
+ 
+ 
 def _choice_label(choice) -> str:
     if isinstance(choice, bool):
         return str(choice)
@@ -131,8 +131,8 @@ def _choice_label(choice) -> str:
     if hasattr(choice, "get_id") and hasattr(choice, "image_path"):
         return _card_identity(choice)
     return type(choice).__name__
-
-
+ 
+ 
 def _split_pool(pool: list, sizes: list[int]) -> list[list]:
     result: list[list] = []
     offset = 0
@@ -140,11 +140,11 @@ def _split_pool(pool: list, sizes: list[int]) -> list[list]:
         result.append(pool[offset:offset + size])
         offset += size
     return result
-
-
+ 
+ 
 class LearningBotIO(BotIO):
     """Bot IA epsilon-greedy sur modèle linéaire partagé."""
-
+ 
     def __init__(self, epsilon: float = 0.12, bot_type: str = "learning_medium"):
         super().__init__()
         self.bot_type = bot_type
@@ -153,8 +153,9 @@ class LearningBotIO(BotIO):
         except (TypeError, ValueError):
             epsilon_value = 0.12
         self.epsilon = _clamp(epsilon_value, 0.0, 1.0)
+        self.training = True  # False : évaluation, le modèle est figé
         self.model: LearningModel = get_shared_model()
-
+ 
         self._context_player: "Player | None" = None
         self._context_game: "Game | None" = None
         self._failed_actions: set = set()
@@ -162,9 +163,9 @@ class LearningBotIO(BotIO):
         self._episode_turn: int = 0
         self._last_save_attempt: float = 0.0
         self._turn_snapshot: dict | None = None
-
+ 
     # ── Cycle de vie de tour ───────────────────────────────────────────────────
-
+ 
     def play_turn(self, player: "Player", game: "Game") -> None:
         self._context_player = player
         self._context_game = game
@@ -183,23 +184,23 @@ class LearningBotIO(BotIO):
         finally:
             self._context_player = None
             self._context_game = None
-
+ 
     # ── Politique ──────────────────────────────────────────────────────────────
-
+ 
     def _safe_predict(self, features: dict[str, float]) -> float:
         try:
             return float(self.model.predict(features))
         except Exception as exc:
             logger.warning("[learningBot] prédiction modèle ignorée : %s", exc)
             return 0.0
-
+ 
     def _safe_state_features(self, player: "Player", game: "Game") -> dict[str, float]:
         try:
             return self.state_features(player, game)
         except Exception as exc:
             logger.warning("[learningBot] traits d'état ignorés : %s", exc)
             return {"state:unknown": 1.0}
-
+ 
     def _join_features(
         self, state: dict[str, float], action: dict[str, float]
     ) -> dict[str, float]:
@@ -211,8 +212,10 @@ class LearningBotIO(BotIO):
             for action_key, action_value in action_items:
                 joined[f"{state_key}|{action_key}"] = float(state_value) * float(action_value)
         return joined
-
+ 
     def _record_transition(self, features: dict[str, float], action_key) -> None:
+        if not self.training:
+            return
         try:
             self._episode.append({
                 "features": features,
@@ -224,7 +227,12 @@ class LearningBotIO(BotIO):
                 del self._episode[:-MAX_EPISODE_TRANSITIONS]
         except Exception as exc:
             logger.warning("[learningBot] transition non enregistrée : %s", exc)
-
+ 
+    def _discard_failed_transition(self, mark: int) -> None:
+        """Retire la transition d'un coup refusé par le moteur (rien à apprendre)."""
+        if len(self._episode) > mark:
+            del self._episode[mark]
+ 
     def _choose_candidate(
         self,
         player: "Player",
@@ -233,7 +241,7 @@ class LearningBotIO(BotIO):
         epsilon: float | None = None,
     ) -> tuple:
         """Choisit parmi `(item, action_key, action_features)` en epsilon-greedy.
-
+ 
         Tie-break déterministe sur la clé d'action (puis ordre de la liste).
         Retourne `(item, action_key)` ou `(None, None)`.
         """
@@ -241,7 +249,7 @@ class LearningBotIO(BotIO):
             return None, None
         state = self._safe_state_features(player, game)
         eps = self.epsilon if epsilon is None else _clamp(epsilon, 0.0, 1.0)
-
+ 
         if random.random() < eps:
             index = random.randrange(len(candidates))
         else:
@@ -260,14 +268,14 @@ class LearningBotIO(BotIO):
                     index = idx
                     best_score = score
                     best_key_str = key_str
-
+ 
         item, key, action_features = candidates[index]
         features = self._join_features(state, action_features)
         self._record_transition(features, key)
         return item, key
-
+ 
     # ── Traits d'état ──────────────────────────────────────────────────────────
-
+ 
     def _best_other_smiles(self, player: "Player", game: "Game") -> int:
         values: list[int] = []
         for other in getattr(game, "players", []) or []:
@@ -278,54 +286,54 @@ class LearningBotIO(BotIO):
             except Exception:
                 continue
         return max(values) if values else 0
-
+ 
     def state_features(self, player: "Player", game: "Game") -> dict[str, float]:
         """Traits d'état stables (publics + propres au joueur uniquement)."""
         features: dict[str, float] = {}
-
+ 
         try:
             turn_state = game.turn_state
             features[f"state:phase={getattr(turn_state, 'value', str(turn_state))}"] = 1.0
         except Exception:
             features["state:phase=unknown"] = 1.0
-
+ 
         try:
             game_mode = getattr(game, "game_mode", None)
             features[f"state:mode={getattr(game_mode, 'value', str(game_mode))}"] = 1.0
         except Exception:
             pass
-
+ 
         try:
             hand_len = len(player.get_hand())
         except Exception:
             hand_len = 0
         features[f"state:hand_bucket={_bucket(hand_len, 2, 5)}"] = 1.0
-
+ 
         try:
             deck_len = len(game.deck)
         except Exception:
             deck_len = 0
         features[f"state:deck_bucket={_bucket(deck_len, 10, 5)}"] = 1.0
-
+ 
         try:
             discard_len = len(game.discard)
         except Exception:
             discard_len = 0
         features[f"state:discard_bucket={_bucket(discard_len, 10, 5)}"] = 1.0
-
+ 
         try:
             own_smiles = _safe_int(player.get_smiles(), 0)
         except Exception:
             own_smiles = 0
         features[f"state:own_smiles_bucket={_bucket(own_smiles, 10, 10)}"] = 1.0
         features["state:own_smiles_scaled"] = max(0.0, min(1.0, own_smiles / 200.0))
-
+ 
         best_other = self._best_other_smiles(player, game)
         gap = own_smiles - best_other
         gap_bucket = max(-5, min(5, int(gap) // 10))
         features[f"state:smiles_gap_bucket={gap_bucket}"] = 1.0
         features["state:smiles_gap_scaled"] = _clamp(gap / 100.0, -1.0, 1.0)
-
+ 
         try:
             rank = 1 + sum(
                 1
@@ -335,13 +343,13 @@ class LearningBotIO(BotIO):
         except Exception:
             rank = 1
         features[f"state:rank={min(rank, 6)}"] = 1.0
-
+ 
         skip_turn = _safe_int(getattr(player, "skip_turn", 0), 0)
         features[f"state:skip={max(0, min(skip_turn, 3))}"] = 1.0
         return features
-
+ 
     # ── Traits d'action ────────────────────────────────────────────────────────
-
+ 
     def _is_playable(self, card, player: "Player", game: "Game") -> bool:
         if player is None or game is None:
             return False
@@ -353,7 +361,7 @@ class LearningBotIO(BotIO):
             return bool(ok)
         except Exception:
             return False
-
+ 
     def _card_action_features(
         self,
         action_type: str,
@@ -377,8 +385,15 @@ class LearningBotIO(BotIO):
             if playable is None:
                 playable = self._is_playable(card, player, game)
             features[f"act:card_playable={int(bool(playable))}"] = 1.0
+        # Traits croisés carte x type d'action : permettent d'apprendre que poser
+        # une carte et la défausser n'ont pas la même valeur.
+        features.update({
+            f"{key}|type={action_type}": value
+            for key, value in list(features.items())
+            if not key.startswith("act:type=")
+        })
         return features
-
+ 
     def _public_player_features(
         self, action_type: str, target: "Player", viewer: "Player", game: "Game"
     ) -> dict[str, float]:
@@ -389,22 +404,22 @@ class LearningBotIO(BotIO):
         except Exception:
             is_self = target is viewer
         features[f"act:target_self={int(bool(is_self))}"] = 1.0
-
+ 
         try:
             target_smiles = _safe_int(target.get_smiles(), 0)
         except Exception:
             target_smiles = 0
         features[f"act:target_smiles_bucket={_bucket(target_smiles, 10, 10)}"] = 1.0
-
+ 
         try:
             hand_len = len(target.get_hand())
         except Exception:
             hand_len = 0
         features[f"act:target_hand_bucket={_bucket(hand_len, 2, 5)}"] = 1.0
-
+ 
         skip_turn = _safe_int(getattr(target, "skip_turn", 0), 0)
         features[f"act:target_skip={max(0, min(skip_turn, 3))}"] = 1.0
-
+ 
         try:
             rank = 1 + sum(
                 1
@@ -415,7 +430,7 @@ class LearningBotIO(BotIO):
         except Exception:
             pass
         return features
-
+ 
     def _subset_features(
         self,
         action_type: str,
@@ -434,7 +449,7 @@ class LearningBotIO(BotIO):
             f"act:protected_count={protected}": 1.0,
             f"act:playable_count={playable_count}": 1.0,
         }
-
+ 
     def _salary_subset_features(
         self,
         selected: list,
@@ -458,12 +473,12 @@ class LearningBotIO(BotIO):
         if acquisition is not None:
             features[f"act:acquisition={_card_identity(acquisition)}"] = 1.0
         return features
-
+ 
     # ── Boucle de tour : pioche ────────────────────────────────────────────────
-
+ 
     def _do_draw(self, player: "Player", game: "Game") -> bool:
         from ..core.Game import GameModes
-
+ 
         pid = player.get_id()
         failed = self._failed_actions
         while True:
@@ -481,9 +496,9 @@ class LearningBotIO(BotIO):
                 deck_len = len(game.deck)
             except Exception:
                 deck_len = 0
-
+ 
             candidates: list[tuple] = []
-
+ 
             # Piocher la dernière carte de la défausse (si jouable et pioche non vide).
             if last_discard is not None and last_playable and deck_len > 0:
                 key = ("draw_discard",)
@@ -493,7 +508,7 @@ class LearningBotIO(BotIO):
                     )
                     action_features["act:last_discard_playable=1"] = 1.0
                     candidates.append((("draw_discard", None), key, action_features))
-
+ 
             # Piocher dans la rivière (cartes visibles).
             try:
                 river_deck = list(game.river_deck)
@@ -512,7 +527,7 @@ class LearningBotIO(BotIO):
                     )
                     action_features[f"act:last_discard_playable={int(last_playable)}"] = 1.0
                     candidates.append((("draw_river", cid), key, action_features))
-
+ 
             # Pioche classique (contenu de la pioche caché : jamais inspecté).
             if deck_len > 0:
                 key = ("draw_deck",)
@@ -522,10 +537,11 @@ class LearningBotIO(BotIO):
                         f"act:last_discard_playable={int(last_playable)}": 1.0,
                     }
                     candidates.append((("draw_deck", None), key, action_features))
-
+ 
             if not candidates:
                 return False
-
+ 
+            mark = len(self._episode)
             action, key = self._choose_candidate(player, game, candidates)
             if action is None:
                 return False
@@ -542,10 +558,11 @@ class LearningBotIO(BotIO):
                 ok = False
             if ok:
                 return True
+            self._discard_failed_transition(mark)
             failed.add(key)
-
+ 
     # ── Boucle de tour : pose / défausse ───────────────────────────────────────
-
+ 
     def _do_place_or_discard(self, player: "Player", game: "Game") -> bool:
         pid = player.get_id()
         failed = self._failed_actions
@@ -556,7 +573,7 @@ class LearningBotIO(BotIO):
                 return False
             if not hand:
                 return False
-
+ 
             candidates: list[tuple] = []
             for card in sorted(hand, key=_card_sort_key):
                 cid = _card_id(card)
@@ -575,10 +592,11 @@ class LearningBotIO(BotIO):
                         "discard", card, player, game, playable=playable
                     )
                     candidates.append((("discard", cid), discard_key, action_features))
-
+ 
             if not candidates:
                 return False
-
+ 
+            mark = len(self._episode)
             action, key = self._choose_candidate(player, game, candidates)
             if action is None:
                 return False
@@ -593,13 +611,14 @@ class LearningBotIO(BotIO):
                 ok = False
             if ok:
                 return True
+            self._discard_failed_transition(mark)
             failed.add(key)
-
+ 
     # ── Boucle de tour : poses / défausses multiples ───────────────────────────
-
+ 
     def _do_multi(self, player: "Player", game: "Game") -> None:
         from ..core.Game import TurnState
-
+ 
         pid = player.get_id()
         failed = self._failed_actions
         try:
@@ -607,7 +626,7 @@ class LearningBotIO(BotIO):
         except Exception:
             deck_len = 0
         max_actions = min(MAX_MULTI_ACTIONS, deck_len)
-
+ 
         for _ in range(max_actions):
             if game.player_turn != pid or game.turn_state not in (
                 TurnState.IN_PLACING,
@@ -620,7 +639,7 @@ class LearningBotIO(BotIO):
                 break
             if not hand:
                 break
-
+ 
             turn_state = game.turn_state
             candidates: list[tuple] = []
             for card in sorted(hand, key=_card_sort_key):
@@ -642,7 +661,7 @@ class LearningBotIO(BotIO):
                             "multi_discard", card, player, game
                         )
                         candidates.append((("discard", cid), key, action_features))
-
+ 
             finish_key = ("multi_finish",)
             if finish_key not in failed:
                 action_features = {
@@ -651,10 +670,11 @@ class LearningBotIO(BotIO):
                     f"act:hand_bucket={_bucket(len(hand), 2, 5)}": 1.0,
                 }
                 candidates.append((("finish", None), finish_key, action_features))
-
+ 
             if not candidates:
                 break
-
+ 
+            mark = len(self._episode)
             action, key = self._choose_candidate(player, game, candidates)
             if action is None:
                 break
@@ -666,6 +686,7 @@ class LearningBotIO(BotIO):
                     logger.warning("[learningBot] finish_turn en erreur : %s", exc)
                     ok = False
                 if not ok:
+                    self._discard_failed_transition(mark)
                     failed.add(key)
                 break
             try:
@@ -677,8 +698,9 @@ class LearningBotIO(BotIO):
                 logger.warning("[learningBot] action multiple en erreur (%s) : %s", kind, exc)
                 ok = False
             if not ok:
+                self._discard_failed_transition(mark)
                 failed.add(key)
-
+ 
         if game.player_turn == pid and game.turn_state in (
             TurnState.IN_PLACING,
             TurnState.IN_DISCARDING,
@@ -687,14 +709,14 @@ class LearningBotIO(BotIO):
                 game.finish_turn(pid)
             except Exception as exc:
                 logger.warning("[learningBot] finish_turn final en erreur : %s", exc)
-
+ 
     # ── Questions (politique epsilon-greedy, repli BotIO sans contexte) ────────
-
+ 
     def _context(self) -> tuple["Player | None", "Game | None"]:
         if self._context_player is None or self._context_game is None:
             return None, None
         return self._context_player, self._context_game
-
+ 
     def choice(self, prompt: str, choices: list) -> "object | None":
         if not choices:
             return None
@@ -711,7 +733,7 @@ class LearningBotIO(BotIO):
             candidates.append((choice, ("choice", idx, label), action_features))
         chosen, _ = self._choose_candidate(player, game, candidates)
         return chosen if chosen is not None else super().choice(prompt, choices)
-
+ 
     def ask_role(
         self, prompt: str, cards: "list[PlayerRole]", kind: IOType
     ) -> "PlayerRole | None":
@@ -726,7 +748,7 @@ class LearningBotIO(BotIO):
             candidates.append((card, ("ask_role", idx, _card_identity(card)), action_features))
         chosen, _ = self._choose_candidate(player, game, candidates)
         return chosen if chosen is not None else super().ask_role(prompt, cards, kind)
-
+ 
     def ask_card(
         self, prompt: str, cards: "list[Card]", kind: IOType
     ) -> "Card | None":
@@ -741,7 +763,7 @@ class LearningBotIO(BotIO):
             candidates.append((card, ("ask_card", idx, _card_identity(card)), action_features))
         chosen, _ = self._choose_candidate(player, game, candidates)
         return chosen if chosen is not None else super().ask_card(prompt, cards, kind)
-
+ 
     def ask_player(
         self, prompt: str, players: list["Player"], kind: IOType
     ) -> "Player | None":
@@ -756,7 +778,7 @@ class LearningBotIO(BotIO):
             candidates.append((target, ("ask_player", idx), action_features))
         chosen, _ = self._choose_candidate(player, game, candidates)
         return chosen if chosen is not None else super().ask_player(prompt, players, kind)
-
+ 
     def ask_cards(
         self, prompt: str, cards: "list[Card]", kind: IOType, nb: int
     ) -> "list[Card]":
@@ -770,10 +792,10 @@ class LearningBotIO(BotIO):
             return []
         if count >= len(cards):
             return list(cards)
-
+ 
         candidates: list[tuple] = []
         seen: set = set()
-
+ 
         def add(indices: list[int], label: str) -> None:
             indices = list(indices[:count])
             signature = tuple(sorted(indices))
@@ -783,7 +805,7 @@ class LearningBotIO(BotIO):
             selected = [cards[idx] for idx in indices]
             action_features = self._subset_features("ask_cards", selected, player, game)
             candidates.append((selected, ("ask_cards", label, signature), action_features))
-
+ 
         all_indices = list(range(len(cards)))
         add(all_indices, "first")
         random_indices = random.sample(all_indices, count)
@@ -824,14 +846,14 @@ class LearningBotIO(BotIO):
             ),
             "playable_desc",
         )
-
+ 
         if not candidates:
             return super().ask_cards(prompt, cards, kind, nb)
         chosen, _ = self._choose_candidate(player, game, candidates)
         if chosen is None:
             return super().ask_cards(prompt, cards, kind, nb)
         return list(chosen)
-
+ 
     def ask_troc(self, card: "Card") -> bool:
         player, game = self._context()
         if player is None:
@@ -848,7 +870,7 @@ class LearningBotIO(BotIO):
         if chosen is None:
             return super().ask_troc(card)
         return bool(chosen)
-
+ 
     def ask_salaries(
         self,
         acquisition: "Acquisition",
@@ -858,15 +880,15 @@ class LearningBotIO(BotIO):
         player, game = self._context()
         if player is None:
             return super().ask_salaries(acquisition, salaries, cost)
-
+ 
         salaries = list(salaries)
         if not salaries:
             return []
-
+ 
         cost_int = _safe_int(cost, 0)
         candidates: list[tuple] = []
         seen: set = set()
-
+ 
         def add(selected, label: str) -> None:
             if selected is None:
                 return
@@ -887,19 +909,19 @@ class LearningBotIO(BotIO):
                 selected, cost_int, acquisition=acquisition
             )
             candidates.append((selected, ("ask_salaries", label, signature), action_features))
-
+ 
         # Carte rendant l'acquisition gratuite.
         for card in salaries:
             if _makes_free(card):
                 add([card], "free")
-
+ 
         # Sous-ensemble exact via la stratégie de BotIO.
         try:
             exact = self._pick_exact_salaries(salaries, cost_int)
         except Exception:
             exact = None
         add(exact, "exact")
-
+ 
         def greedy(order: list) -> list:
             if cost_int <= 0:
                 return []
@@ -911,7 +933,7 @@ class LearningBotIO(BotIO):
                 if total >= cost_int:
                     break
             return selected
-
+ 
         descending = sorted(
             salaries,
             key=lambda c: (
@@ -928,40 +950,40 @@ class LearningBotIO(BotIO):
         )
         add(greedy(descending), "greedy_desc")
         add(greedy(ascending), "greedy_asc")
-
+ 
         shuffled = list(salaries)
         random.shuffle(shuffled)
         add(greedy(shuffled), "random")
-
+ 
         if not candidates:
             return super().ask_salaries(acquisition, salaries, cost)
         chosen, _ = self._choose_candidate(player, game, candidates)
         if chosen is None:
             return super().ask_salaries(acquisition, salaries, cost)
         return list(chosen)
-
+ 
     def reorder_hands(
         self, players: list["Player"], hands: "list[list[Card]]"
     ) -> "list[list[Card]]":
         player, game = self._context()
         if player is None:
             return super().reorder_hands(players, hands)
-
+ 
         hands_lists = [list(hand) for hand in hands]
         sizes = [len(hand) for hand in hands_lists]
         identity = [list(hand) for hand in hands_lists]
-
+ 
         pool = [card for hand in hands_lists for card in hand]
         shuffled_pool = list(pool)
         random.shuffle(shuffled_pool)
         shuffle_hands = _split_pool(shuffled_pool, sizes)
-
+ 
         sorted_pool = sorted(
             pool,
             key=lambda card: (-_card_smiles(card), _card_identity(card)),
         )
         sorted_hands = _split_pool(sorted_pool, sizes)
-
+ 
         candidates: list[tuple] = []
         for strategy, result in (
             ("identity", identity),
@@ -974,25 +996,21 @@ class LearningBotIO(BotIO):
                 f"act:pool_size={len(pool)}": 1.0,
             }
             candidates.append((result, ("reorder_hands", strategy), action_features))
-
+ 
         chosen, _ = self._choose_candidate(player, game, candidates)
         if chosen is None:
             return super().reorder_hands(players, hands)
         return chosen
-
+ 
     # ── Hooks d'apprentissage ──────────────────────────────────────────────────
-
-    def _apply_reward_to_pending(self, reward: float, alpha: float = DEFAULT_ALPHA) -> None:
+ 
+    def _apply_reward_to_pending(self, reward: float) -> None:
+        """Mémorise la récompense du tour ; l'apprentissage a lieu en fin de partie."""
         for transition in self._episode:
-            if transition.get("turn_rewarded"):
-                continue
-            features = transition.get("features") or {}
-            try:
-                self.model.update(features, reward, alpha)
-            except Exception as exc:
-                logger.warning("[learningBot] update de tour ignoré : %s", exc)
-            transition["turn_rewarded"] = True
-
+            if not transition.get("turn_rewarded"):
+                transition["turn_reward"] = reward
+                transition["turn_rewarded"] = True
+ 
     def _maybe_save_throttled(self) -> None:
         try:
             if not getattr(self.model, "dirty", False):
@@ -1004,17 +1022,17 @@ class LearningBotIO(BotIO):
             self.model.save()
         except Exception as exc:
             logger.warning("[learningBot] sauvegarde throttlée ignorée : %s", exc)
-
+ 
     def observe_turn_end(self, player: "Player", game: "Game") -> float | None:
         """Récompense de façonnage du tour, appliquée aux transitions du tour.
-
+ 
         `clamp((smiles propres après - avant)/20, -1, 1)
           - clamp((meilleur adversaire après - avant)/20, -1, 1)`
         """
         try:
             current_smiles = _safe_int(player.get_smiles(), 0)
             current_best_other = self._best_other_smiles(player, game)
-
+ 
             snapshot = self._turn_snapshot
             player_id = _safe_int(player.get_id(), -1)
             if snapshot is not None and snapshot.get("player_id") == player_id:
@@ -1024,12 +1042,14 @@ class LearningBotIO(BotIO):
                 smiles_before = current_smiles
                 best_other_before = current_best_other
             self._turn_snapshot = None
-
+ 
             delta_own = _clamp((current_smiles - smiles_before) / 20.0, -1.0, 1.0)
             delta_other = _clamp((current_best_other - best_other_before) / 20.0, -1.0, 1.0)
             reward = delta_own - delta_other
-
-            self._apply_reward_to_pending(reward, DEFAULT_ALPHA)
+ 
+            if not self.training:
+                return reward
+            self._apply_reward_to_pending(reward)
             self.model.record_turn(1)
             self._episode_turn += 1
             self._maybe_save_throttled()
@@ -1037,7 +1057,7 @@ class LearningBotIO(BotIO):
         except Exception as exc:
             logger.warning("[learningBot] observe_turn_end ignoré : %s", exc, exc_info=True)
             return None
-
+ 
     def _compute_final_reward(self, player: "Player", game: "Game") -> float:
         own_smiles = _safe_int(player.get_smiles(), 0)
         others: list[int] = []
@@ -1057,11 +1077,13 @@ class LearningBotIO(BotIO):
             return 0.25
         gap = best_other - own_smiles
         return -0.5 - 0.5 * _clamp(gap / 50.0, 0.0, 1.0)
-
+ 
     def finish_episode(
         self, player: "Player", game: "Game", final_reward: float | None = None
     ) -> float | None:
         """Correction finale de l'épisode avec décote gamma puis vidage/sauvegarde."""
+        if not self.training:
+            return None
         reward: float | None = None
         try:
             if final_reward is None:
@@ -1071,15 +1093,16 @@ class LearningBotIO(BotIO):
                     reward = float(final_reward)
                 except (TypeError, ValueError):
                     reward = self._compute_final_reward(player, game)
-
+ 
             last_turn_index = max(0, self._episode_turn - 1)
             for transition in list(self._episode):
                 emitted_turn = _safe_int(transition.get("turn"), 0)
                 elapsed = max(0, last_turn_index - emitted_turn)
-                discounted = reward * (FINAL_GAMMA ** elapsed)
+                # Une seule cible par action : récompense du tour + résultat final décoté.
+                target = transition.get("turn_reward", 0.0) + reward * (FINAL_GAMMA ** elapsed)
                 features = transition.get("features") or {}
                 try:
-                    self.model.update(features, discounted, DEFAULT_ALPHA)
+                    self.model.update(features, target, DEFAULT_ALPHA)
                 except Exception as exc:
                     logger.warning("[learningBot] update final ignoré : %s", exc)
             try:
@@ -1098,9 +1121,9 @@ class LearningBotIO(BotIO):
             except Exception as exc:
                 logger.warning("[learningBot] nettoyage/sauvegarde épisode ignoré : %s", exc)
         return reward
-
+ 
     # ── Outils pour T3 / tests ─────────────────────────────────────────────────
-
+ 
     def bind_model(self, model: LearningModel | None = None) -> LearningModel:
         """Réassocie le bot au modèle partagé courant (ou à un modèle fourni)."""
         if model is None:
@@ -1108,7 +1131,7 @@ class LearningBotIO(BotIO):
         else:
             self.model = model
         return self.model
-
+ 
     def force_save(self) -> bool:
         """Sauvegarde forcée du modèle (appelable hors tour par T3)."""
         try:

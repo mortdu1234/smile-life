@@ -1,13 +1,13 @@
 """
 Modèle d'apprentissage léger (bandit linéaire) pour le bot IA par renforcement.
-
+ 
 Python pur : aucun import Flask / Game. Les poids associent une clé de trait
 stable à une valeur flottante. Persistance JSON versionnée et atomique dans
 `saves/learning_bot_model.json` (racine du projet), surchargeable par chemin
 pour les tests / l'entraînement hors ligne.
 """
 from __future__ import annotations
-
+ 
 import json
 import logging
 import os
@@ -15,17 +15,18 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-
+ 
 logger = logging.getLogger(__name__)
-
+ 
 MODEL_VERSION = 1
+MAX_WEIGHT = 10.0  # garde-fou contre la divergence
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_PATH = PROJECT_ROOT / "saves" / "learning_bot_model.json"
-
-
+ 
+ 
 class LearningModel:
     """Modèle linéaire à dictionnaire de poids + statistiques d'entraînement."""
-
+ 
     def __init__(self, path: str | Path | None = None):
         self.path: Path = Path(path) if path is not None else DEFAULT_MODEL_PATH
         self._lock = threading.Lock()
@@ -36,9 +37,9 @@ class LearningModel:
         self.last_saved: float = 0.0
         self.dirty: bool = False
         self._revision: int = 0
-
+ 
     # ── Inférence / mise à jour ────────────────────────────────────────────────
-
+ 
     def predict(self, features: dict[str, float]) -> float:
         """Somme linéaire des poids pour les traits fournis."""
         with self._lock:
@@ -48,10 +49,10 @@ class LearningModel:
                 if weight:
                     total += weight * value
             return total
-
+ 
     def update(self, features: dict[str, float], reward: float, alpha: float = 0.05) -> float:
-        """Règle du bandit : w += alpha * (reward - prediction) * x.
-
+        """Règle normalisée : w += alpha * (reward - prediction) * x / ||x||².
+ 
         Retourne l'erreur de prédiction (reward - prediction) avant mise à jour.
         """
         with self._lock:
@@ -61,32 +62,35 @@ class LearningModel:
                 if weight:
                     prediction += weight * value
             error = float(reward) - prediction
-            if alpha and error:
+            norm = sum(value * value for value in features.values())
+            if alpha and error and norm:
+                step = alpha * error / norm
                 for key, value in features.items():
                     if not value:
                         continue
-                    self.weights[key] = self.weights.get(key, 0.0) + alpha * error * value
+                    weight = self.weights.get(key, 0.0) + step * value
+                    self.weights[key] = max(-MAX_WEIGHT, min(MAX_WEIGHT, weight))
             self.updates += 1
             self.dirty = True
             self._revision += 1
             return error
-
+ 
     # ── Statistiques ───────────────────────────────────────────────────────────
-
+ 
     def record_turn(self, count: int = 1) -> None:
         with self._lock:
             self.turns += int(count)
             self.dirty = True
             self._revision += 1
-
+ 
     def record_episode(self, count: int = 1) -> None:
         with self._lock:
             self.episodes += int(count)
             self.dirty = True
             self._revision += 1
-
+ 
     # ── Persistance ────────────────────────────────────────────────────────────
-
+ 
     def _payload(self) -> dict:
         return {
             "version": MODEL_VERSION,
@@ -98,7 +102,7 @@ class LearningModel:
                 "last_saved": float(self.last_saved),
             },
         }
-
+ 
     def save(self) -> bool:
         """Sauvegarde atomique (fichier temporaire dans le même dossier puis os.replace)."""
         with self._lock:
@@ -134,11 +138,11 @@ class LearningModel:
                     os.unlink(tmp_path)
                 except OSError:
                     pass
-
+ 
     def flush(self) -> bool:
         """Sauvegarde forcée (entraînement / fin de partie)."""
         return self.save()
-
+ 
     def load(self) -> bool:
         """Chargement tolérant : absent/corrompu → poids vides, jamais d'exception."""
         path = self.path
@@ -191,17 +195,17 @@ class LearningModel:
                 self.weights = {}
                 self.dirty = False
             return False
-
-
+ 
+ 
 # ── Singleton partagé par processus ────────────────────────────────────────────
-
+ 
 _shared_model: LearningModel | None = None
 _shared_lock = threading.Lock()
-
-
+ 
+ 
 def get_shared_model(path: str | Path | None = None) -> LearningModel:
     """Retourne le modèle partagé du processus.
-
+ 
     - `path=None` : crée (au premier appel) le modèle par défaut et le charge.
     - `path` fourni : si différent du chemin courant, réinitialise le singleton
       sur ce chemin (utile pour les tests et l'entraînement hors ligne).
@@ -215,10 +219,11 @@ def get_shared_model(path: str | Path | None = None) -> LearningModel:
             _shared_model = LearningModel(path=path)
             _shared_model.load()
         return _shared_model
-
-
+ 
+ 
 def reset_shared_model(model: LearningModel | None = None) -> None:
     """Réinitialise le singleton (ou injecte un modèle existant) pour les tests."""
     global _shared_model
     with _shared_lock:
         _shared_model = model
+ 

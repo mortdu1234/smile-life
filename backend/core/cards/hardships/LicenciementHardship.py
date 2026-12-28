@@ -33,7 +33,7 @@ class Licenciement(Hardship):
         job_card = target.get_job()
         assert job_card is not None
         target.remove_card(job_card, game)
-        game.add_card_to_discard(job_card)
+        game.add_card_to_discard(job_card, player_id=target.id)
         return super().hardship_effect(game, target)
 
     

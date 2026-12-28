@@ -42,7 +42,7 @@ class Flirt(Card):
     def can_be_played(self, player: 'Player', game: 'Game') -> tuple[bool, str]:
         if player.is_wedding() and Power.CAN_FLIRT_WITH_WEDDING not in player.get_power():
             return False, "on ne peut pas flirter en couple"
-        if self.count_number_flirt(player) == NOMBRE_MAX_FLIRT_PAR_JOUEUR and Power.INFINITE_FLIRT not in player.get_power():
+        if self.count_number_flirt(player) == NOMBRE_MAX_FLIRT_PAR_JOUEUR and Power.INFINITE_FLIRT not in player.get_power() and not player.is_adultery():
             return False, "tu as déja ateint la limite"
         return super().can_be_played(player, game)
 
@@ -51,7 +51,7 @@ class Flirt(Card):
         players = game.players
         for player in players:
             if player != current_player:
-                last_flirt = player.get_last_flirt()
+                last_flirt = player.get_last_stealable_flirt()
                 if last_flirt and last_flirt.get_place() == self.place and not player.is_wedding():
                     player.remove_card(last_flirt, game)
                     current_player.add_card_to_played(last_flirt)

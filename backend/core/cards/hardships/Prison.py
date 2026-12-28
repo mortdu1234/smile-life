@@ -34,7 +34,7 @@ class Prison(Hardship):
         for _ in range(min(nombre_de_carte_retiree, len(target.get_hand()))):
             selected_card = random.choice(target.get_hand())
             target.remove_card_from_hand(selected_card)
-            game.add_card_to_discard(selected_card)
+            game.add_card_to_discard(selected_card, player_id=target.id)
         for _ in range(nombre_de_carte_retiree):
             game.take_card_from_deck_to_player_hand(target)
 

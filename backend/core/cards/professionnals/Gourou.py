@@ -15,8 +15,8 @@ class Gourou(JobCard):
         return "Gourou"
 
     def can_be_played(self, player: Player, game: Game) -> tuple[bool, str]:
-        for player in game.players:
-            if Power.NO_GOUROU in player.get_power():
+        for other_player in game.players:
+            if Power.NO_GOUROU in other_player.get_power():
                 return False, "Il y a une personne qui bloque les gourous"
         return super().can_be_played(player, game)
     def get_card_rule(self) -> str:

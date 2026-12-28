@@ -18,8 +18,8 @@ class Bandit(JobCard):
         self.study = 0
         self.salary = 4
     def can_be_played(self, player: Player, game: Game) -> tuple[bool, str]:
-        for player in game.players:
-            if Power.NO_BANDIT in player.get_power():
+        for other_player in game.players:
+            if Power.NO_BANDIT in other_player.get_power():
                 return False, "Il y a une personne qui bloque les bandits"
         return super().can_be_played(player, game)
 

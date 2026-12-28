@@ -28,7 +28,7 @@ class ChargeMentale(Hardship):
         if not selected_child:
             return False
         target.remove_card(selected_child, game)
-        game.add_card_to_discard(selected_child)
+        game.add_card_to_discard(selected_child, player_id=target.id)
         return super().hardship_effect(game, target)
 
 

@@ -1,5 +1,6 @@
 import logging
 from backend.core.Power import Power
+from backend.core.PlayerCardGroup import PlayedCardGroup
 from .HardshipCard import Hardship
 from typing import TYPE_CHECKING
 logger = logging.getLogger(__name__)
@@ -33,8 +34,16 @@ class Divorce(Hardship):
         if wedding_card is None:
             logger.error(f"[ERROR] {target.name} n'est pas marié, le divorce n'a pas d'effet")
             return False
+        if target.get_adultery() is not None:
+            for child in target.get_card_from_group(PlayedCardGroup.CHILDREN):
+                target.remove_card(child, game)
+                game.add_card_to_discard(child, player_id=target.id)
+            adultery_card = target.get_adultery()
+            if adultery_card is not None:
+                target.remove_card(adultery_card, game)
+                game.add_card_to_discard(adultery_card, player_id=target.id)
         target.remove_card(wedding_card, game)
-        game.add_card_to_discard(wedding_card)
+        game.add_card_to_discard(wedding_card, player_id=target.id)
         return super().hardship_effect(game, target)
     
     def apply_card_effect(self, game: "Game", current_player: "Player") -> bool:

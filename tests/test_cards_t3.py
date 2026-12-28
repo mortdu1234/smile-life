@@ -8,7 +8,7 @@ from tests.helpers import (
     make_card_game,
 )
 
-from backend.core.Game import GameStateKey
+from backend.core.Game import GameStateKey, TurnState
 from backend.core.Power import Power
 from backend.core.PlayerCardGroup import PlayedCardGroup
 from backend.core.cards.LoaderCard import build_card
@@ -88,6 +88,7 @@ def test_medium_shows_real_top_cards():
 
 
 def test_divorce_only_removes_marriage():
+    # Cas AVEC adultère : mariage, adultère et enfants partent en défausse.
     game, (p0, p1), _ = make_card_game()
     divorce = build_card("divorce")
     marriage = build_card("marriage__montcuq")
@@ -100,12 +101,24 @@ def test_divorce_only_removes_marriage():
     assert divorce.can_be_targeted(p0, game) is False
     assert divorce.hardship_effect(game, p1) is True
     assert p1.get_wedding() is None
+    assert p1.get_adultery() is None
+    for card in (marriage, adultery, child):
+        assert card in game.discard and card not in p1.cards.values()
+    assert child not in p1.get_card_from_group(PlayedCardGroup.CHILDREN)
+
+    # Cas SANS adultère : seul le mariage est retiré, l'enfant reste devant p1.
+    game, (p0, p1), _ = make_card_game()
+    divorce = build_card("divorce")
+    marriage = build_card("marriage__montcuq")
+    child = build_card("diana")
+    p1.add_card_to_played(marriage)
+    p1.add_card_to_played(child)
+    assert divorce.hardship_effect(game, p1) is True
+    assert p1.get_wedding() is None
     assert marriage in game.discard and marriage not in p1.cards.values()
-    # Adultère et enfants intacts.
-    assert p1.get_adultery() is adultery and adultery in p1.cards.values()
     assert child in p1.cards.values()
     assert child in p1.get_card_from_group(PlayedCardGroup.CHILDREN)
-    assert all(c not in game.discard for c in (adultery, child))
+    assert child not in game.discard
 
     # Cible sans mariage : pas d'assertion, retour False.
     game, (p0, p1), _ = make_card_game()
@@ -130,6 +143,141 @@ def test_divorce_only_removes_marriage():
     divorce.play_card(game, p0)
     assert divorce in p1.cards.values() and divorce not in p0.hand
     assert marriage in game.discard
+
+
+def test_adultery_discard_any_phase():
+    for phase in (
+        TurnState.PIOCHE,
+        TurnState.POSE,
+        TurnState.IN_DISCARDING,
+        TurnState.IN_PLACING,
+    ):
+        game, (p0, _), _ = make_card_game()
+        adultery = build_card("adultery")
+        p0.add_card_to_played(adultery)
+        game.player_turn = 0
+        game.turn_state = phase
+        success, message = game.discard_adultery_card(p0.id, adultery.get_id())
+        assert success is True, (phase, message)
+        assert adultery in game.discard
+        assert adultery not in p0.cards.values()
+        assert adultery not in p0.get_card_from_group(PlayedCardGroup.VIE_PERSONNELLE)
+        assert p0.get_adultery() is None
+        assert game.player_turn == 0
+        assert game.turn_state == phase
+
+
+def test_flirt_adultery_ignores_limit_and_not_stealable():
+    # a) Un joueur en adultère peut poser un 6e flirt, qui ne compte pas.
+    game, (p0, _), _ = make_card_game()
+    p0.add_card_to_played(build_card("marriage__montcuq"))
+    for _ in range(5):
+        p0.add_card_to_played(build_card("flirt__bar"))
+    flirt_ref = build_card("flirt__bar")
+    assert flirt_ref.count_number_flirt(p0) == 5
+    p0.add_card_to_played(build_card("adultery"))
+    sixth = build_card("flirt__parc")
+    assert sixth.can_be_played(p0, game)[0] is True
+    p0.add_card_to_played(sixth)
+    assert sixth.count is False
+    assert flirt_ref.count_number_flirt(p0) == 5
+
+    # b) Un flirt posé sous adultère (count=False) n'est pas volable.
+    game, (p0, p1), _ = make_card_game()
+    p0.add_card_to_played(build_card("adultery"))
+    p0_flirt = build_card("flirt__parc")
+    p0.add_card_to_played(p0_flirt)
+    assert p0_flirt.count is False
+    p1_flirt = build_card("flirt__parc")
+    p1.add_card_to_hand(p1_flirt)
+    p1_flirt.play_card(game, p1)
+    assert p0_flirt in p0.cards.values()
+    assert p0_flirt not in p1.cards.values()
+    assert p1_flirt in p1.cards.values()
+
+    # b) Un dernier flirt volable (count=True) du même lieu est volé par p1.
+    game, (p0, p1), _ = make_card_game()
+    p0_flirt = build_card("flirt__parc")
+    p0.add_card_to_played(p0_flirt)
+    assert p0_flirt.count is True
+    p1_flirt = build_card("flirt__parc")
+    p1.add_card_to_hand(p1_flirt)
+    p1_flirt.play_card(game, p1)
+    assert p0_flirt in p1.cards.values()
+    assert p0_flirt not in p0.cards.values()
+    assert p1_flirt in p1.cards.values()
+
+    # c) Un joueur en adultère vole quand même le flirt volable de p0 non marié.
+    game, (p0, p1), _ = make_card_game()
+    p0_flirt = build_card("flirt__parc")
+    p0.add_card_to_played(p0_flirt)
+    p1.add_card_to_played(build_card("marriage__montcuq"))
+    p1.add_card_to_played(build_card("adultery"))
+    p1_flirt = build_card("flirt__parc")
+    p1.add_card_to_hand(p1_flirt)
+    p1_flirt.play_card(game, p1)
+    assert p0_flirt in p1.cards.values()
+    assert p0_flirt not in p0.cards.values()
+    assert p1_flirt in p1.cards.values()
+
+
+def test_draw_discard_blocks_own_discard():
+    # a) Le joueur courant ne peut pas reprendre sa propre défausse.
+    game, (p0, p1), _ = make_card_game()
+    game.deck = [build_card("study__1")]
+    study = build_card("study__1")
+    p0.add_card_to_hand(study)
+    game.player_turn = 0
+    game.turn_state = TurnState.POSE
+    success, message = game.discard_card_from_hand(p0.id, study.get_id())
+    assert success is True, message
+    assert study in game.discard
+    game.player_turn = 0
+    game.turn_state = TurnState.PIOCHE
+    success, message = game.draw_card_from_discard(p0.id)
+    assert success is False
+    assert message
+    assert study in game.discard
+
+    # b) Un autre joueur peut reprendre la carte défaussée par p0.
+    game, (p0, p1), _ = make_card_game()
+    game.deck = [build_card("study__1")]
+    study = build_card("study__1")
+    p0.add_card_to_hand(study)
+    game.player_turn = 0
+    game.turn_state = TurnState.POSE
+    success, message = game.discard_card_from_hand(p0.id, study.get_id())
+    assert success is True, message
+    game.player_turn = 1
+    game.turn_state = TurnState.PIOCHE
+    success, message = game.draw_card_from_discard(p1.id)
+    assert success is True, message
+    assert study in p1.cards.values()
+    assert study not in game.discard
+
+    # c) Carte sans propriétaire enregistré : prenable par p0.
+    game, (p0, _), _ = make_card_game()
+    game.deck = [build_card("study__1")]
+    study = build_card("study__1")
+    game.discard.append(study)
+    game.player_turn = 0
+    game.turn_state = TurnState.PIOCHE
+    success, message = game.draw_card_from_discard(p0.id)
+    assert success is True, message
+    assert study in p0.cards.values()
+    assert study not in game.discard
+
+    # d) add_card_to_discard enregistre le propriétaire et bloque sa reprise.
+    game, (p0, _), _ = make_card_game()
+    game.deck = [build_card("study__1")]
+    study = build_card("study__1")
+    game.add_card_to_discard(study, player_id=p0.id)
+    game.player_turn = 0
+    game.turn_state = TurnState.PIOCHE
+    success, message = game.draw_card_from_discard(p0.id)
+    assert success is False
+    assert message
+    assert study in game.discard
 
 
 def test_burnout_immunity_and_bis_repetitas():

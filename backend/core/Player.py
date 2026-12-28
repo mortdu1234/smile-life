@@ -177,13 +177,17 @@ class Player:
         success = self.cards.pop(card_id, None)
         if not success:
             raise ValueError(f"Card {card.get_id()} not found in player ({self.name}) played cards")
-        groups: list[PlayedCardGroup] = PlayedCardGroup.get_card_groups(card)
-        for group in groups:
-            try:
-                card.discard_card(game, self)
+
+        card.discard_card(game, self)  # une seule fois
+
+        found = False
+        for group in PlayedCardGroup.get_card_groups(card):
+            if card in self.groupe[group]:
                 self.groupe[group].remove(card)
-            except ValueError:
-                logger.error(f"Erreur, player:{self.name} \nretirer carte:{card.id} de type {card.__class__}\ngroupe:{group} contient : {[carte.__class__ for carte in self.groupe[group]]}")
+                found = True
+        if not found:
+            logger.error(f"Erreur, player:{self.name}, carte:{card_id} absente de tous ses groupes")
+
         if isinstance(card, JobCard):
             self.job = None
 
@@ -268,6 +272,14 @@ class Player:
         cards = self.get_card_from_group(PlayedCardGroup.VIE_PERSONNELLE)
         for card in cards[::-1]:
             if isinstance(card, Flirt):
+                return card
+        return None
+
+    def get_last_stealable_flirt(self) -> Flirt | None:
+        """retourne le dernier flirt posé volable (count True)"""
+        cards = self.get_card_from_group(PlayedCardGroup.VIE_PERSONNELLE)
+        for card in cards[::-1]:
+            if isinstance(card, Flirt) and card.count:
                 return card
         return None
 
